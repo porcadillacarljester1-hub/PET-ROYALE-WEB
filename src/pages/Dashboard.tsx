@@ -25,6 +25,24 @@ const pesoShort = (n: number) => `₱${Math.round(Number(n)).toLocaleString("en-
 /* Capitalizes the first letter of each word without touching the rest ("dos" -> "Dos"). */
 const titleCase = (s?: string | null) => (s || "").replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 
+function fmtPhone(phone?: string | null) {
+  if (!phone) return "—";
+  const match = phone.match(/^\+63(\d{3})(\d{3})(\d{4})$/);
+  return match ? `+63 ${match[1]} ${match[2]} ${match[3]}` : phone;
+}
+
+function serviceLines(service?: string | null) {
+  const label = (service || "").replace(/\s+/g, " ").trim();
+  const lineBreaks: Record<string, string[]> = {
+    "confinement & emergency care": ["Confinement &", "Emergency Care"],
+    "veterinary check-ups": ["Veterinary", "Check-ups"],
+    "veterinary check-ups and consultations": ["Veterinary", "Check-ups"],
+    "minor & major surgeries": ["Minor & Major", "Surgeries"],
+    "vaccination & deworming": ["Vaccination &", "Deworming"],
+  };
+  return lineBreaks[label.toLowerCase()] ?? [label];
+}
+
 /* Both widgets are a glance view, not the full table. */
 const WIDGET_PAGE_SIZE = 5;
 
@@ -38,12 +56,10 @@ const REFRESH_MS = 60_000;
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-/* Same column widths as the Appointments table, with Action left out
-   because every row already opens the Appointments screen.
-   Today's schedule: Time, Patient, Owner, Service & staff, Status.
-   Recent visits: Date & time, Patient, Owner, Service, Billing, Status. */
-const ROW_COLS = "lg:grid-cols-[130px_1fr_1fr_1.3fr_170px]";
-const ROW_COLS_RECENT = "lg:grid-cols-[130px_1fr_1fr_1.3fr_140px_170px]";
+/* Same fields as the Appointments table, with its Source and Action fields
+   left out because dashboard rows link to the appointment list. */
+const ROW_COLS = "lg:grid-cols-[minmax(108px,.8fr)_minmax(150px,1.1fr)_minmax(150px,1fr)_minmax(150px,1.1fr)_minmax(130px,1fr)_minmax(150px,1fr)]";
+const ROW_COLS_RECENT = "lg:grid-cols-[minmax(118px,.85fr)_minmax(150px,1.1fr)_minmax(145px,1fr)_minmax(140px,1fr)_minmax(125px,.9fr)_minmax(92px,.65fr)_minmax(140px,1fr)]";
 
 function toLocalISO(d: Date) {
   const y = d.getFullYear();
@@ -97,9 +113,7 @@ function slotPassed(date: string, time: string) {
 
 function assignedStaffLabel(apt: Appointment, staffMap: Record<string, string>) {
   if (apt.assigned_staff_id) return staffMap[apt.assigned_staff_id] || "Unknown staff";
-  if (apt.assigned_staff_name) {
-    return apt.assigned_staff_role ? `${apt.assigned_staff_name} · ${apt.assigned_staff_role}` : apt.assigned_staff_name;
-  }
+  if (apt.assigned_staff_name) return apt.assigned_staff_name;
   return null;
 }
 
@@ -136,13 +150,16 @@ function Pill({ label }: { label: string }) {
 /* Status pill with "Confirmed by <staff>" or "Added by <staff>" under it,
    so it is clear what the name means. A long name wraps onto a second line
    instead of being cut off with "…". */
-function StatusCell({ status, byLabel }: { status: string; byLabel?: string }) {
+function StatusCell({
+  status, attribution,
+}: { status: string; attribution?: { label: string; name: string } | null }) {
   return (
     <>
       <Pill label={STATUS_LABEL[status] || status} />
-      {byLabel ? (
-        <p className="mt-1 break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={byLabel}>
-          {byLabel}
+      {attribution ? (
+        <p className="mt-1 text-[12px] leading-snug text-[hsl(var(--muted-foreground))]" title={`${attribution.label} ${attribution.name}`}>
+          <span className="block">{attribution.label}</span>
+          <span className="block break-words font-semibold text-[hsl(var(--foreground))]">{attribution.name}</span>
         </p>
       ) : null}
     </>
@@ -152,8 +169,16 @@ function StatusCell({ status, byLabel }: { status: string; byLabel?: string }) {
 /* Round avatar in the navy ring: the pet's photo, or its initials when it
    has none. Name and species beside it. */
 function PatientCell({
-  name, species, photo,
-}: { name?: string | null; species?: string | null; photo?: string | null }) {
+  name, species, age, gender, photo,
+}: {
+  name?: string | null; species?: string | null; age?: string | number | null;
+  gender?: string | null; photo?: string | null;
+}) {
+  const details = [
+    species,
+    age !== null && age !== undefined && age !== "" ? typeof age === "number" ? `${age} yrs` : age : null,
+    gender,
+  ].filter(Boolean).join(" · ");
   return (
     <div className="flex items-center gap-3">
       <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[hsl(var(--primary))]">
@@ -166,39 +191,37 @@ function PatientCell({
         )}
       </div>
       <div className="min-w-0">
-        <p className="truncate text-[14px] font-bold">{name}</p>
-        <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))]">{species}</p>
+        <p className="line-clamp-2 break-words text-[14px] font-bold leading-snug">{name}</p>
+        <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{details}</p>
       </div>
     </div>
   );
 }
 
 function DateTimeCell({
-  time, date, flag, showDate = true,
-}: { time?: string | null; date?: string | null; flag?: { label: string; cls: string } | null; showDate?: boolean }) {
+  time, date, flag,
+}: { time?: string | null; date?: string | null; flag?: { label: string; cls: string } | null }) {
   return (
     <div>
+      <p className="text-[11px] font-semibold text-[hsl(var(--muted-foreground))]">{safeDate(date, { month: "short", day: "numeric" })}</p>
       <p className="text-[14px] font-extrabold tabular-nums">{time ? fmtSlot(time) : "—"}</p>
       {flag && (
         <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[13px] font-bold ${flag.cls}`}>
           {flag.label}
         </span>
       )}
-      {showDate && (
-        <p className="mt-0.5 text-[12.5px] text-[hsl(var(--muted-foreground))]">{safeDate(date, SHORT_DATE)}</p>
-      )}
     </div>
   );
 }
 
 const TABLE_HEAD =
-  "hidden gap-4 border-y border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
+  "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
 
 const ROW_BASE =
   "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 transition last:border-0 hover:bg-[hsl(var(--muted)/.45)] lg:items-center lg:gap-4 lg:px-6";
 
 const PANEL =
-  "overflow-hidden rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
+  "-mx-5 overflow-hidden rounded-none border border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10";
 
 function Pager({
   page, totalPages, onChange,
@@ -228,20 +251,9 @@ function Bar({ className = "" }: { className?: string }) {
   );
 }
 
-/* The filter tabs and search box that sit above Today's schedule once it has
-   data. Held in place while loading so the table doesn't shift down. */
-function ScheduleToolsSkeleton() {
-  return (
-    <div aria-hidden="true" className="flex flex-wrap items-center gap-3 px-[22px] pb-4">
-      <Bar className="h-[46px] w-[316px] max-w-full rounded-xl" />
-      <Bar className="h-[42px] w-[300px] max-w-full rounded-[10px]" />
-    </div>
-  );
-}
-
 /* Rows shaped like the schedule and recent-visits tables. `heads` are the
    real column titles, so the columns line up with the finished table.
-   `recent` adds the date line under the time and the Billing column. */
+   `recent` adds the Billing column. */
 function TableSkeleton({
   cols, heads, rows = WIDGET_PAGE_SIZE, recent = false,
 }: { cols: string; heads: string[]; rows?: number; recent?: boolean }) {
@@ -270,9 +282,10 @@ function TableSkeleton({
             </div>
           </div>
           <Bar className={`h-4 ${widths[(i + 2) % widths.length]}`} />
+          <Bar className={`h-4 ${widths[(i + 1) % widths.length]}`} />
           <div className="space-y-1.5">
-            <Bar className={`h-4 ${widths[(i + 1) % widths.length]}`} />
-            {!recent && <Bar className="h-3 w-1/2" />}
+            <Bar className={`h-4 ${widths[(i + 3) % widths.length]}`} />
+            <Bar className="h-3 w-1/2" />
           </div>
           {recent && <Bar className="h-4 w-16" />}
           <div className="hidden space-y-1 lg:block">
@@ -299,7 +312,7 @@ function SegmentedTabs<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex gap-0.5 rounded-xl border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] p-1"
+      className="inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {options.map((o) => {
         const active = value === o.key;
@@ -309,7 +322,7 @@ function SegmentedTabs<T extends string>({
             type="button"
             onClick={() => onChange(o.key)}
             aria-pressed={active}
-            className={`flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+            className={`flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
               active
                 ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
                 : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
@@ -383,7 +396,7 @@ async function fetchDashboard() {
        bound, future bookings would fill the limit and push out real visits. */
     (supabase as any)
       .from("appointments")
-      .select("id, pet_id, pet_name, pet_species, client_name, service, requested_date, scheduled_time, status, confirmed_by_staff_id, created_by_staff_id")
+      .select("id, pet_id, pet_name, pet_species, pet_age, pet_gender, client_id, client_name, client_phone, service, assigned_staff_id, assigned_staff_name, assigned_staff_role, requested_date, scheduled_time, status, confirmed_by_staff_id, created_by_staff_id")
       .gte("requested_date", weekAgo)
       .lt("requested_date", todayStr)
       .in("status", ["confirmed", "completed"])
@@ -421,20 +434,48 @@ async function fetchDashboard() {
     });
   }
 
-  /* Photos of the pets in both lists. Anyone without one keeps initials. */
+  /* Load current owner and pet details just like the Appointments table.
+     Appointment snapshots can be empty or stale for these profile fields. */
   const petPhotos: Record<string, string> = {};
+  const petProfiles: Record<string, { age: number | null; gender: string | null }> = {};
   const petIds = Array.from(new Set(
     [...todayAppts, ...weekActivity].map((a: any) => a.pet_id).filter(Boolean)
   )) as string[];
   if (petIds.length > 0) {
-    const { data: pets } = await (supabase as any)
-      .from("pets").select("id, photo_url").in("id", petIds);
-    (pets || []).forEach((p: any) => { if (p.photo_url) petPhotos[p.id] = p.photo_url; });
+    for (let i = 0; i < petIds.length; i += 100) {
+      const { data: pets, error } = await (supabase as any)
+        .from("pets").select("id, photo_url, age, gender").in("id", petIds.slice(i, i + 100));
+      if (error) throw error;
+      (pets || []).forEach((p: any) => {
+        if (p.photo_url) petPhotos[p.id] = p.photo_url;
+        petProfiles[p.id] = { age: p.age ?? null, gender: p.gender ?? null };
+      });
+    }
+  }
+
+  const ownerPhones: Record<string, string | null> = {};
+  const ownerIds = Array.from(new Set(
+    [...todayAppts, ...weekActivity].map((a: any) => a.client_id).filter(Boolean)
+  )) as string[];
+  if (ownerIds.length > 0) {
+    for (let i = 0; i < ownerIds.length; i += 100) {
+      const { data: owners, error } = await (supabase as any)
+        .from("clients")
+        .select("id, phone")
+        .in("id", ownerIds.slice(i, i + 100))
+        .is("deleted_at", null);
+      if (error) throw error;
+      (owners || []).forEach((owner: { id: string; phone: string | null }) => {
+        ownerPhones[owner.id] = owner.phone;
+      });
+    }
   }
 
   return {
     todayAppts,
     petPhotos,
+    petProfiles,
+    ownerPhones,
     pendingCount: pendingRes.count ?? 0,
     takenToday,
     weekActivity,
@@ -472,56 +513,57 @@ async function fetchLowStockCount() {
 }
 
 /* A figure card that links to the screen it summarises: label with an icon,
-   a big value and a caption ending in a chevron. `tone="warn"` tints the number
-   amber when there's something to act on; `highlight` makes it the navy card. */
+   a big value and a caption ending in a chevron. The cards sit in one strip
+   with hairline dividers. `tone` marks something to act on: a small dot beside
+   the label and the number's colour, amber for warning and red for danger. */
 function StatCard({
-  label, value, caption, to, icon: Icon, tone, highlight = false, className = "", loading = false,
+  label, value, caption, to, icon: Icon, tone, className = "", loading = false,
 }: {
   label: string; value: string; caption: string; to: string; icon: LucideIcon;
-  tone?: "warn"; highlight?: boolean; className?: string; loading?: boolean;
+  tone?: "warn" | "danger"; className?: string; loading?: boolean;
 }) {
-  const base = `rounded-[14px] border px-[18px] py-4 shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)] ${
-    highlight
-      ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-      : "border-[hsl(var(--card-border))] bg-[hsl(var(--card))]"
-  } ${className}`;
-  const labelCls = highlight ? "text-[hsl(var(--primary-foreground)/.72)]" : "text-[hsl(var(--muted-foreground))]";
+  const dot = tone === "danger" ? "bg-[hsl(12_58%_46%)]" : tone === "warn" ? "bg-[hsl(40_75%_48%)]" : "";
+  const numberCls = tone === "danger"
+    ? "text-[hsl(12_58%_36%)]"
+    : tone === "warn"
+      ? "text-[hsl(40_70%_30%)]"
+      : "text-[hsl(var(--foreground))]";
+  const base = `flex min-w-0 flex-col gap-2 border-b border-[hsl(var(--border))] bg-white px-4 py-4 sm:px-5 sm:py-5 lg:border-r lg:last:border-r-0 ${className}`;
 
   /* While loading the card keeps its label and icon and shows bars where the
      number and caption will be, at the same heights. Not a link until it has
-     data. On the navy card the bars are light so they stay visible. */
+     data. */
   if (loading) {
-    const bar = highlight ? "bg-white/20" : "";
     return (
       <div role="status" aria-busy="true" className={base}>
         <span className="sr-only">Loading {label}</span>
-        <span aria-hidden="true" className={`flex items-center justify-between text-[13px] font-semibold ${labelCls}`}>
-          {label}<Icon size={18} />
+        <span aria-hidden="true" className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">
+          <span className="min-w-0 break-words leading-snug">{label}</span><Icon size={16} className="shrink-0" />
         </span>
-        <Bar className={`mt-2 h-[30px] w-20 rounded-xl ${bar}`} />
-        <Bar className={`mt-2 h-3.5 w-28 ${bar}`} />
+        <Bar className="h-[32px] w-20 rounded-xl" />
+        <Bar className="h-3.5 w-28" />
       </div>
     );
   }
   return (
-    <Link
-      to={to}
-      className={`block transition hover:-translate-y-0.5 hover:border-[hsl(var(--accent))] ${FOCUS_RING} ${base}`}
-    >
-      <span className={`flex items-center justify-between text-[13px] font-semibold ${labelCls}`}>
-        {label}
-        <Icon size={18} aria-hidden="true" className={highlight ? "text-[hsl(var(--accent))]" : "text-[hsl(var(--muted-foreground)/.8)]"} />
+    <Link to={to} className={`transition hover:bg-[hsl(var(--muted)/.45)] ${FOCUS_RING} ${base}`}>
+      <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">
+        <span className="flex min-w-0 items-center gap-2">
+          {dot && <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />}
+          <span className="min-w-0 break-words leading-snug">{label}</span>
+        </span>
+        <Icon size={16} aria-hidden="true" className="shrink-0 text-[hsl(var(--muted-foreground)/.7)]" />
       </span>
-      {/* A peso amount is longer than a count, so the type steps down instead of wrapping. */}
+      {/* Larger peso amounts use a slightly smaller size to keep the figures legible. */}
       <span
-        className={`mt-1.5 block font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
-          value.length > 9 ? "text-[24px]" : value.length > 7 ? "text-[28px]" : "text-[30px]"
-        } ${tone === "warn" ? "text-[hsl(40_70%_30%)]" : highlight ? "text-white" : "text-[hsl(var(--foreground))]"}`}
+        className={`block min-w-0 break-words font-bold leading-[1.1] tracking-[-.02em] tabular-nums ${
+          value.length > 9 ? "text-[24px]" : value.length > 7 ? "text-[28px]" : "text-[32px]"
+        } ${numberCls}`}
       >
         {value}
       </span>
-      <span className={`mt-0.5 flex items-center gap-0.5 text-[12.5px] ${highlight ? "text-[hsl(var(--primary-foreground)/.72)]" : "text-[hsl(var(--muted-foreground))]"}`}>
-        {caption} <ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" className="shrink-0" />
+      <span className="flex min-w-0 items-start gap-0.5 text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">
+        <span className="min-w-0 break-words">{caption}</span><ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" className="mt-0.5 shrink-0" />
       </span>
     </Link>
   );
@@ -599,7 +641,7 @@ export default function Dashboard() {
   const scheduleAppointments = scheduleAll.filter((a) =>
     (scheduleFilter === "all" || (scheduleFilter === "todo" ? isOpen(a) : a.status === "completed")) &&
     (!searchText ||
-      [a.pet_name, a.client_name, a.service, assignedStaffLabel(a, staffMap)]
+      [a.pet_name, a.client_name, a.client_phone, a.service, assignedStaffLabel(a, staffMap)]
         .filter(Boolean).join(" ").toLowerCase().includes(searchText))
   );
   const scheduleTotalPages = Math.max(1, Math.ceil(scheduleAppointments.length / WIDGET_PAGE_SIZE));
@@ -626,12 +668,12 @@ export default function Dashboard() {
 
   const pendingCount = data?.pendingCount ?? 0;
 
-  /* "Confirmed by X" when a staff member confirmed it, otherwise "Added by X". */
-  const byLabel = (row: any) => {
+  /* Match the Appointments status attribution layout. */
+  const attribution = (row: any) => {
     const id = row.confirmed_by_staff_id || row.created_by_staff_id;
     const name = id ? staffMap[id] : "";
-    if (!name) return "";
-    return `${row.confirmed_by_staff_id ? "Confirmed" : "Added"} by ${name}`;
+    if (!name) return null;
+    return { label: row.confirmed_by_staff_id ? "Confirmed by" : "Added by", name };
   };
 
   /* True when the first load failed and there is nothing to show yet. */
@@ -641,32 +683,20 @@ export default function Dashboard() {
     weekday: "long", month: "long", day: "numeric",
   });
 
-  const sectionHead = "flex flex-wrap items-center gap-4 px-[22px] py-[18px]";
+  const sectionHead = "flex flex-wrap items-center gap-4 px-5 py-4";
   const sectionLink = `ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-2 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`;
-  const footer = "flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border)/.7)] px-[22px] py-3.5";
+  const footer = "flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border)/.7)] px-5 py-3.5";
 
   return (
     <AdminLayout
       title="Dashboard"
       subtitle={todayLabel}
-      actions={
-        /* The Appointments screen opens its Add walk-in form when it is
-           reached with ?new=1. */
-        <Link
-          to="/appointments?new=1"
-          className={`inline-flex h-10 items-center gap-2 rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:opacity-90 ${FOCUS_RING}`}
-        >
-          <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
-          <span className="hidden sm:inline">Add walk-in</span>
-          <span className="sr-only sm:hidden">Add walk-in</span>
-        </Link>
-      }
     >
       <div className="mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10">
         {isError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[hsl(12_58%_42%)] bg-[hsl(12_58%_96%)] px-4 py-3.5"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[hsl(12_58%_42%)] bg-[hsl(12_58%_96%)] px-4 py-3.5"
           >
             <p className="text-[14px] font-bold text-[hsl(12_58%_32%)]">
               The dashboard couldn&apos;t load. Figures may be missing or out of date.
@@ -684,7 +714,7 @@ export default function Dashboard() {
         {unbilled.length > 0 && (
           <Link
             to="/appointments"
-            className={`flex items-start gap-3 rounded-[14px] border border-[hsl(40_55%_75%)] bg-[hsl(40_70%_93%)] px-4 py-3 text-[hsl(40_70%_26%)] transition hover:bg-[hsl(40_70%_90%)] ${FOCUS_RING}`}
+            className={`flex items-start gap-3 rounded-[10px] border border-[hsl(40_55%_75%)] bg-[hsl(40_70%_93%)] px-4 py-3 text-[hsl(40_70%_26%)] transition hover:bg-[hsl(40_70%_90%)] ${FOCUS_RING}`}
           >
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">
@@ -700,14 +730,22 @@ export default function Dashboard() {
           </Link>
         )}
 
-        {/* ── Three figures, each opens the screen where you act on it ── */}
-        <section aria-label="Today at a glance" className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        {/* ── Key daily metrics link to the screen where staff can act ── */}
+        <section aria-label="Today at a glance" className="-mx-5 grid grid-cols-1 border-t border-[hsl(var(--border))] sm:-mx-8 sm:grid-cols-2 lg:-mx-10 lg:grid-cols-4">
           <StatCard
-            label="Pending"
+            label="Today's appointments"
+            icon={CalendarDays}
+            loading={dashLoading}
+            value={data ? String(scheduleAll.length) : "—"}
+            caption="Scheduled for today"
+            to="/appointments"
+          />
+          <StatCard
+            label="Pending confirmation"
             icon={Clock3}
             loading={dashLoading}
             value={data ? String(pendingCount) : "—"}
-            caption="Appointments needing a decision"
+            caption="Requests needing a decision"
             to="/appointments"
             tone={data && pendingCount > 0 ? "warn" : undefined}
           />
@@ -718,12 +756,11 @@ export default function Dashboard() {
             value={lowStockQuery.isError ? "—" : String(lowStockCount)}
             caption={lowStockQuery.isError ? "Couldn't read inventory" : "Items below reorder level"}
             to="/inventory"
-            tone={!lowStockQuery.isError && lowStockCount > 0 ? "warn" : undefined}
+            tone={!lowStockQuery.isError && lowStockCount > 0 ? "danger" : undefined}
           />
           <StatCard
             label="Taken today"
             icon={CreditCard}
-            highlight
             loading={dashLoading}
             value={data ? pesoShort(data.takenToday) : "—"}
             caption="Payments received today"
@@ -733,8 +770,8 @@ export default function Dashboard() {
 
         {/* ── Today's schedule ── */}
         <section className={PANEL} aria-labelledby="schedule-title">
-          <div className={sectionHead}>
-            <div>
+          <div className="flex items-center gap-3 px-5 py-4 max-[600px]:flex-col max-[600px]:items-stretch">
+            <div className="min-w-0 shrink-0 max-[600px]:w-full">
               <h2 id="schedule-title" className="text-[17px] font-extrabold leading-6">Today&apos;s schedule</h2>
               {isLoading ? (
                 <Bar className="mt-2 h-4 w-44" />
@@ -744,45 +781,54 @@ export default function Dashboard() {
                 <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
                   {scheduleAll.length === 0
                     ? "No appointments scheduled today"
-                    : `${scheduleAll.length} appointment${scheduleAll.length === 1 ? "" : "s"} · ${todoCount === 0 ? "all done" : `${todoCount} still to go`}`}
+                    : `${todoCount} still to go · ${doneCount} completed`}
                 </p>
               )}
             </div>
-            <Link to="/appointments" className={sectionLink}>
-              Full schedule <ChevronRight size={14} aria-hidden="true" />
-            </Link>
+            <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap">
+              {isLoading ? (
+                <div aria-hidden="true" className="flex min-w-0 flex-nowrap items-center justify-center gap-2 max-[600px]:flex-wrap">
+                  <Bar className="h-10 w-[200px] max-w-full rounded-xl" />
+                  <Bar className="h-10 w-[180px] max-w-full rounded-[10px]" />
+                </div>
+              ) : !failedWithNoData ? (
+                <>
+                  <SegmentedTabs<ScheduleFilter>
+                    label="Show appointments"
+                    value={scheduleFilter}
+                    onChange={pickFilter}
+                    options={[
+                      { key: "all", label: "All", count: scheduleAll.length },
+                      { key: "todo", label: "Still to go", count: todoCount },
+                      { key: "done", label: "Completed", count: doneCount },
+                    ]}
+                  />
+                  <label className="flex h-10 min-w-[130px] w-[clamp(130px,24vw,280px)] shrink items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)]">
+                    <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={scheduleQuery}
+                      onChange={(e) => { setScheduleQuery(e.target.value); setSchedulePage(1); }}
+                      placeholder="Search patient, owner or service"
+                      aria-label="Search schedule"
+                      className="min-w-0 flex-1 bg-transparent py-2.5 text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
+                    />
+                  </label>
+                </>
+              ) : null}
+              <Link
+                to="/appointments?new=1"
+                aria-label="Add a walk-in appointment"
+                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.25)] transition hover:opacity-90 ${FOCUS_RING}`}
+              >
+                <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
+                Walk-in
+              </Link>
+            </div>
           </div>
 
-          {isLoading && <ScheduleToolsSkeleton />}
-
-          {!isLoading && scheduleAll.length > 0 && (
-            <div className="flex flex-wrap items-center gap-3 px-[22px] pb-4">
-              <SegmentedTabs<ScheduleFilter>
-                label="Show appointments"
-                value={scheduleFilter}
-                onChange={pickFilter}
-                options={[
-                  { key: "all", label: "All", count: scheduleAll.length },
-                  { key: "todo", label: "Still to go", count: todoCount },
-                  { key: "done", label: "Completed", count: doneCount },
-                ]}
-              />
-              <label className="flex min-w-[200px] max-w-[340px] flex-1 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)]">
-                <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-                <input
-                  type="search"
-                  value={scheduleQuery}
-                  onChange={(e) => { setScheduleQuery(e.target.value); setSchedulePage(1); }}
-                  placeholder="Search patient, owner or service"
-                  aria-label="Search schedule"
-                  className="min-w-0 flex-1 bg-transparent py-2.5 text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
-                />
-              </label>
-            </div>
-          )}
-
           {isLoading ? (
-            <TableSkeleton cols={ROW_COLS} heads={["Time", "Patient", "Owner", "Service & staff", "Status"]} />
+            <TableSkeleton cols={ROW_COLS} heads={["Date & Time", "Patient", "Owner", "Service", "Staff", "Status"]} />
           ) : failedWithNoData ? (
             <LoadFailed what="today's schedule" />
           ) : scheduleAll.length === 0 ? (
@@ -805,10 +851,11 @@ export default function Dashboard() {
           ) : (
             <>
               <div aria-hidden="true" className={`${TABLE_HEAD} ${ROW_COLS}`}>
-                <span>Time</span>
+                <span>Date &amp; Time</span>
                 <span>Patient</span>
                 <span>Owner</span>
-                <span>Service &amp; staff</span>
+                <span>Service</span>
+                <span>Staff</span>
                 <span>Status</span>
               </div>
               {scheduleRows.map((apt) => {
@@ -824,31 +871,46 @@ export default function Dashboard() {
                     ? { label: "Next", cls: "bg-[hsl(var(--accent)/.2)] text-[hsl(var(--foreground))]" }
                     : null;
                 const staff = assignedStaffLabel(apt, staffMap);
-                const job = apt.assigned_staff_id ? jobMap[apt.assigned_staff_id] : "";
-                const by = byLabel(apt);
+                const job = apt.assigned_staff_id ? jobMap[apt.assigned_staff_id] : apt.assigned_staff_role;
+                const ownerPhone = apt.client_phone || (apt.client_id ? data?.ownerPhones?.[apt.client_id] : null);
+                const pet = apt.pet_id ? data?.petProfiles?.[apt.pet_id] : undefined;
                 return (
                   <Link key={apt.id} to="/appointments" className={`${ROW_BASE} ${ROW_COLS} ${FOCUS_RING}`}>
-                    <div className="flex items-center justify-between lg:block">
-                      <DateTimeCell time={apt.scheduled_time} date={apt.requested_date} flag={flag} showDate={false} />
-                      <span className="lg:hidden"><Pill label={STATUS_LABEL[apt.status] || apt.status} /></span>
+                    <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
+                      <DateTimeCell time={apt.scheduled_time} date={apt.requested_date} flag={flag} />
+                      <span className="min-w-0 lg:hidden"><StatusCell status={apt.status} attribution={attribution(apt)} /></span>
                     </div>
-                    <PatientCell name={apt.pet_name} species={apt.pet_species} photo={apt.pet_id ? data?.petPhotos?.[apt.pet_id] : undefined} />
-                    <p className="min-w-0 truncate text-[14px]">{titleCase(apt.client_name)}</p>
+                    <PatientCell
+                      name={apt.pet_name}
+                      species={apt.pet_species}
+                      age={apt.pet_age ?? pet?.age}
+                      gender={apt.pet_gender ?? pet?.gender}
+                      photo={apt.pet_id ? data?.petPhotos?.[apt.pet_id] : undefined}
+                    />
                     <div className="min-w-0">
-                      <p className="truncate text-[14px] font-bold">{apt.service}</p>
+                      <p className="break-words text-[14px] font-semibold leading-snug">{titleCase(apt.client_name)}</p>
+                      <p className="mt-0.5 break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">
+                        {fmtPhone(ownerPhone)}
+                      </p>
+                    </div>
+                    <p className="min-w-0 break-words text-[14px] font-bold leading-snug" title={apt.service}>
+                      {serviceLines(apt.service).map((line) => <span key={line} className="block">{line}</span>)}
+                    </p>
+                    <div className="min-w-0">
                       <p
                         title={[staff, job].filter(Boolean).join(" · ") || "No staff assigned"}
                         className={`break-words text-[12.5px] leading-snug ${
                           !staff && active
-                            ? "font-semibold text-[hsl(40_55%_30%)]"
+                            ? "font-bold text-[hsl(40_70%_30%)]"
                             : "text-[hsl(var(--muted-foreground))]"
                         }`}
                       >
-                        {staff || "Unassigned"}{job ? ` · ${job}` : ""}
+                        {staff || "Unassigned"}
                       </p>
+                      {job && <p className="break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">{job}</p>}
                     </div>
                     <div className="hidden min-w-0 lg:block">
-                      <StatusCell status={apt.status} byLabel={by} />
+                      <StatusCell status={apt.status} attribution={attribution(apt)} />
                     </div>
                   </Link>
                 );
@@ -877,7 +939,7 @@ export default function Dashboard() {
           {isLoading ? (
             <TableSkeleton
               cols={ROW_COLS_RECENT}
-              heads={["Date & time", "Patient", "Owner", "Service", "Billing", "Status"]}
+              heads={["Date & Time", "Patient", "Owner", "Service", "Staff", "Billing", "Status"]}
               recent
             />
           ) : failedWithNoData ? (
@@ -893,27 +955,49 @@ export default function Dashboard() {
           ) : (
             <>
               <div aria-hidden="true" className={`${TABLE_HEAD} ${ROW_COLS_RECENT}`}>
-                <span>Date &amp; time</span>
+                <span>Date &amp; Time</span>
                 <span>Patient</span>
                 <span>Owner</span>
                 <span>Service</span>
+                <span>Staff</span>
                 <span>Billing</span>
                 <span>Status</span>
               </div>
               {activityRows.map((row: any) => {
                 const total = data?.weekTotals?.[row.id];
+                const staff = assignedStaffLabel(row, staffMap);
+                const job = row.assigned_staff_id ? jobMap[row.assigned_staff_id] : row.assigned_staff_role;
+                const ownerPhone = row.client_phone || (row.client_id ? data?.ownerPhones?.[row.client_id] : null);
+                const pet = row.pet_id ? data?.petProfiles?.[row.pet_id] : undefined;
                 return (
                   <Link key={row.id} to="/appointments" className={`${ROW_BASE} ${ROW_COLS_RECENT} ${FOCUS_RING}`}>
-                    <div className="flex items-center justify-between lg:block">
+                    <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
                       <DateTimeCell time={row.scheduled_time} date={row.requested_date} />
-                      <span className="lg:hidden"><Pill label={STATUS_LABEL[row.status] || row.status} /></span>
+                      <span className="min-w-0 lg:hidden"><StatusCell status={row.status} attribution={attribution(row)} /></span>
                     </div>
-                    <PatientCell name={row.pet_name} species={row.pet_species} photo={data?.petPhotos?.[row.pet_id]} />
-                    <p className="min-w-0 truncate text-[14px]">{titleCase(row.client_name)}</p>
-                    <p className="min-w-0 truncate text-[14px] font-bold">{row.service}</p>
+                    <PatientCell
+                      name={row.pet_name}
+                      species={row.pet_species}
+                      age={row.pet_age ?? pet?.age}
+                      gender={row.pet_gender ?? pet?.gender}
+                      photo={data?.petPhotos?.[row.pet_id]}
+                    />
+                    <div className="min-w-0">
+                      <p className="break-words text-[14px] font-semibold leading-snug">{titleCase(row.client_name)}</p>
+                      <p className="mt-0.5 break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">
+                        {fmtPhone(ownerPhone)}
+                      </p>
+                    </div>
+                    <p className="min-w-0 break-words text-[14px] font-bold leading-snug" title={row.service}>
+                      {serviceLines(row.service).map((line) => <span key={line} className="block">{line}</span>)}
+                    </p>
+                    <div className="min-w-0">
+                      <p className="break-words text-[12.5px] leading-snug">{staff || "Unassigned"}</p>
+                      {job && <p className="break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">{job}</p>}
+                    </div>
                     <div className="min-w-0"><TotalCell total={total} /></div>
                     <div className="hidden min-w-0 lg:block">
-                      <StatusCell status={row.status} byLabel={byLabel(row)} />
+                      <StatusCell status={row.status} attribution={attribution(row)} />
                     </div>
                   </Link>
                 );

@@ -43,12 +43,11 @@ function SessionInitializer() {
 }
 
 function ProtectedRoute({
-  children, adminOnly = false,
-}: { children: React.ReactNode; adminOnly?: boolean }) {
+  children,
+}: { children: React.ReactNode }) {
   const isLoggedIn = useAdminStore((s) => s.isLoggedIn);
   const initialized = useAdminStore((s) => s.initialized);
   const resolving = useAdminStore((s) => s.resolving);
-  const role = useAdminStore((s) => s.role);
   const mustChangePassword = useAdminStore((s) => s.mustChangePassword);
   const location = useLocation();
 
@@ -67,7 +66,6 @@ function ProtectedRoute({
   }
   // A new account must replace its temporary password before anything else.
   if (mustChangePassword) return <ForcePasswordChange />;
-  if (adminOnly && role !== "admin") return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
 
@@ -130,18 +128,28 @@ const App = () => {
               <Route path="/start" element={<ProtectedRoute><StartRedirect /></ProtectedRoute>} />
               <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
               <Route path="/appointments" element={<ProtectedRoute><Appointments /></ProtectedRoute>} />
+              {/* Patients: three sidebar entries, one page. /clients stays as
+                  Pets so existing links keep working. */}
               <Route path="/clients" element={<ProtectedRoute><Patients /></ProtectedRoute>} />
+              <Route path="/clients/owners" element={<ProtectedRoute><Patients /></ProtectedRoute>} />
+              <Route path="/clients/records" element={<ProtectedRoute><Patients /></ProtectedRoute>} />
               <Route path="/billing" element={<ProtectedRoute><Billing /></ProtectedRoute>} />
               <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
               {/* Supplies and Pet Essentials were two separate pages;
                   both now live as tabs inside this one route. */}
+              {/* Inventory: two sidebar entries, one page. The bare /inventory
+                  is kept because notifications link to it with a tab and item
+                  in the navigation state; Inventory moves itself to the tab. */}
               <Route path="/inventory" element={<ProtectedRoute><Inventory /></ProtectedRoute>} />
+              <Route path="/inventory/pet-essentials" element={<ProtectedRoute><Inventory /></ProtectedRoute>} />
+              <Route path="/inventory/supplies" element={<ProtectedRoute><Inventory /></ProtectedRoute>} />
               <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />
               <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
               <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
 
-              {/* ── Admin only ── */}
-              <Route path="/staff" element={<ProtectedRoute adminOnly><StaffManagement /></ProtectedRoute>} />
+              {/* ── Team access is role-scoped within Staff Management ── */}
+              <Route path="/staff" element={<ProtectedRoute><StaffManagement /></ProtectedRoute>} />
+              <Route path="/staff/attendance" element={<ProtectedRoute><StaffManagement /></ProtectedRoute>} />
               <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
 
               <Route path="/history" element={<Navigate to="/clients" replace />} />
@@ -149,8 +157,8 @@ const App = () => {
               {/* Same treatment as /history and /medical-records above
                   — old routes redirect to their new consolidated home
                   rather than 404ing on a stray bookmark or old link. */}
-              <Route path="/supplies" element={<Navigate to="/inventory" replace />} />
-              <Route path="/pet-essentials" element={<Navigate to="/inventory" replace />} />
+              <Route path="/supplies" element={<Navigate to="/inventory/supplies" replace />} />
+              <Route path="/pet-essentials" element={<Navigate to="/inventory/pet-essentials" replace />} />
 
                 <Route path="*" element={<NotFound />} />
             </Routes>

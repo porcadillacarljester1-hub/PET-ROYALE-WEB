@@ -491,48 +491,77 @@ function exportSpreadsheet(
 
 const PAGE_SIZE = 10;
 
-/* Visit date & time, Patient, Owner, Service, Invoice, Total, Status, Action.
-   The fixed columns are kept narrow so the Service column gets the space and
-   the whole table fits a normal desktop window without scrolling sideways.
-   Status is wide enough for "Received by ..." to wrap onto a second line
-   rather than being cut off. The table's minimum width is TABLE_MIN: below
-   that it scrolls as one piece. */
-const ROW_COLS = "lg:grid-cols-[90px_minmax(0,1.1fr)_minmax(0,.6fr)_minmax(0,1.5fr)_68px_92px_156px_72px]";
-const TABLE_MIN = "lg:min-w-[1000px]";
+/* Visit date & time, Patient, Owner, Service & staff, Total (with the invoice
+   number under it), Status, Action. The fixed columns are kept narrow so the
+   Service column gets the space and the whole table fits a normal desktop
+   window without scrolling sideways. Status is wide enough for "Received by
+   ..." to wrap onto a second line rather than being cut off. The table's
+   minimum width is TABLE_MIN: below that it scrolls as one piece. */
+const ROW_COLS = "lg:grid-cols-[104px_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_112px_168px_72px]";
+const TABLE_MIN = "lg:min-w-[1040px]";
 
-/* Same look as the Dashboard and Appointments screens: 1px panels with a soft
-   shadow, small sentence-case table headings, 10px-radius controls and a 44px
-   toolbar row. */
-const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
+/* Same look as the Dashboard and Appointments screens: flush full-width
+   panels separated by 1px lines, small sentence-case table headings,
+   10px-radius controls and a 40px toolbar row. */
+const PAGE_WRAP = "w-full pb-8";
 const CARD =
-  "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
-/* PANEL clips its rows to the rounded corners; CARD does not, so a toolbar
-   card can hold pop-up pickers. */
-const PANEL = `overflow-hidden ${CARD}`;
+  "rounded-[10px] border border-[hsl(var(--border))] bg-white shadow-[0_1px_2px_rgb(15_36_71/.04)]";
+const FILTER_PANEL =
+  "flex flex-col gap-4 border-b border-[hsl(var(--border))] bg-white px-6 py-4";
+/* PANEL clips row content; the filter panel does not, so it can hold pickers. */
+const PANEL =
+  "overflow-hidden border-b border-[hsl(var(--border))] bg-white";
 const TABLE_HEAD =
-  "hidden gap-3 border-y border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
+  "hidden gap-x-6 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted))] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
 const SEG_TRACK =
-  "inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] p-1";
+  "inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-[hsl(var(--muted))] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const segTab = (active: boolean) =>
-  `flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+  `flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-4 text-[14px] font-semibold transition ${FOCUS_RING} ${
     active
       ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
       : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
   }`;
-/* Toolbar buttons: 44px high, 10px radius. */
+/* Toolbar buttons: 40px high, 10px radius. */
 const CTL_BASE =
-  `inline-flex h-11 items-center justify-center rounded-[10px] text-[14px] font-bold ${FOCUS_RING}`;
-const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))]";
+  `inline-flex h-10 items-center justify-center rounded-[10px] text-[14px] font-bold ${FOCUS_RING}`;
+const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-white text-[hsl(var(--primary))]";
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
   `h-10 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-30 ${FOCUS_RING}`;
+
+/* Species, age and sex on one line, as on the Appointments screen. */
+type PetProfile = { age: number | string | null; gender: string | null; owner_id: string | null };
+const patientMeta = (i: InvoiceRow, p?: PetProfile) =>
+  [i.pet_species, typeof p?.age === "number" ? `${p.age} yrs` : p?.age, p?.gender]
+    .filter((v) => v !== null && v !== undefined && v !== "")
+    .join(" · ");
+
+/* Display only: +639155034433 -> +63 915 503 4433. Anything else is shown as stored. */
+function fmtPhone(p?: string | null) {
+  if (!p) return "\u2014";
+  const m = p.match(/^\+63(\d{3})(\d{3})(\d{4})$/);
+  return m ? `+63 ${m[1]} ${m[2]} ${m[3]}` : p;
+}
+
+/* Long service names break onto two lines, the same as in Appointments. */
+function serviceLines(service?: string | null) {
+  const label = (service || "").replace(/\s+/g, " ").trim();
+  const lineBreaks: Record<string, string[]> = {
+    "confinement & emergency care": ["Confinement &", "Emergency Care"],
+    "veterinary check-ups": ["Veterinary", "Check-ups"],
+    "veterinary check-ups and consultations": ["Veterinary", "Check-ups"],
+    "minor & major surgeries": ["Minor & Major", "Surgeries"],
+    "vaccination & deworming": ["Vaccination &", "Deworming"],
+  };
+  return lineBreaks[label.toLowerCase()] ?? [label];
+}
 
 function SearchField({
   label, value, onChange, className = "",
 }: { label: string; value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <label className={`flex h-11 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
+    <label className={`flex h-10 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
       <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
       <input
         type="search"
@@ -558,7 +587,7 @@ function SelectField({
         value={value}
         onChange={onChange}
         aria-label={label}
-        className={`h-11 w-full appearance-none rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--accent))] ${FOCUS_RING}`}
+        className={`h-10 w-full appearance-none rounded-[10px] border border-[hsl(var(--card-border))] bg-white pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--accent))] ${FOCUS_RING}`}
       >
         {children}
       </select>
@@ -578,19 +607,19 @@ function StatCard({
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`block px-[18px] py-4 text-left ${CARD} ${
-        onClick ? `cursor-pointer transition hover:-translate-y-0.5 hover:border-[hsl(var(--accent))] ${FOCUS_RING}` : ""
+      className={`block bg-white px-6 py-5 text-left ${
+        onClick ? `cursor-pointer transition hover:bg-[hsl(var(--muted)/.5)] ${FOCUS_RING}` : ""
       } ${className}`}
     >
-      <span className="block text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">{label}</span>
+      <span className="block break-words text-[13px] font-semibold leading-snug text-[hsl(var(--muted-foreground))]">{label}</span>
       <span
-        className={`mt-1.5 block text-[30px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
+        className={`mt-1.5 block break-words text-[32px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
           valueClass ?? "text-[hsl(var(--foreground))]"
         }`}
       >
         {value}
       </span>
-      <span className="mt-0.5 block text-[12.5px] text-[hsl(var(--muted-foreground))]">{caption || "\u00A0"}</span>
+      <span className="mt-0.5 block break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{caption || "\u00A0"}</span>
     </Tag>
   );
 }
@@ -646,6 +675,44 @@ export default function Billing() {
           .from("pets").select("id, photo_url").in("id", petIds.slice(i, i + 100));
         if (error) throw error;
         (data || []).forEach((p: any) => { if (p.photo_url) map[p.id] = p.photo_url; });
+      }
+      return map;
+    },
+  });
+  /* Age, sex and the owner's phone, looked up the same way the Appointments
+     screen does it: pets (age, gender, owner_id), then clients (phone). */
+  const { data: petProfiles = {} } = useQuery<Record<string, PetProfile>>({
+    queryKey: ["billing-pet-profiles", petIds],
+    enabled: petIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const map: Record<string, PetProfile> = {};
+      for (let i = 0; i < petIds.length; i += 100) {
+        const { data, error } = await (supabase as any)
+          .from("pets").select("id, age, gender, owner_id").in("id", petIds.slice(i, i + 100));
+        if (error) throw error;
+        (data || []).forEach((p: any) => {
+          map[p.id] = { age: p.age ?? null, gender: p.gender ?? null, owner_id: p.owner_id ?? null };
+        });
+      }
+      return map;
+    },
+  });
+  const ownerIds = useMemo(
+    () => Array.from(new Set(Object.values(petProfiles).map((p) => p.owner_id).filter(Boolean))).sort() as string[],
+    [petProfiles]
+  );
+  const { data: ownerPhones = {} } = useQuery<Record<string, string | null>>({
+    queryKey: ["billing-owner-phones", ownerIds],
+    enabled: ownerIds.length > 0,
+    staleTime: 5 * 60 * 1000,
+    queryFn: async () => {
+      const map: Record<string, string | null> = {};
+      for (let i = 0; i < ownerIds.length; i += 100) {
+        const { data, error } = await (supabase as any)
+          .from("clients").select("id, phone").in("id", ownerIds.slice(i, i + 100)).is("deleted_at", null);
+        if (error) throw error;
+        (data || []).forEach((o: any) => { map[o.id] = o.phone ?? null; });
       }
       return map;
     },
@@ -852,7 +919,7 @@ export default function Billing() {
       <div className={PAGE_WRAP}>
 
         {/* ── Figures: what came in, what is closed, and what is still unbilled ── */}
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-px border-b border-[hsl(var(--border))] bg-[hsl(var(--border))] sm:grid-cols-3">
           <StatCard
             label="Received"
             valueClass="text-[hsl(145_42%_27%)]"
@@ -861,6 +928,7 @@ export default function Billing() {
           />
           <StatCard
             label="Paid invoices"
+            valueClass="text-[hsl(205_48%_32%)]"
             value={noData ? "—" : stats.settledCount}
             caption="Fully paid and closed"
           />
@@ -875,13 +943,13 @@ export default function Billing() {
                   : "Completed visits · all caught up"
             }
             valueClass={!visitsError && notBilledList.length > 0 ? "text-[hsl(40_55%_30%)]" : undefined}
-            className={!visitsError && notBilledList.length > 0 ? "!border-[hsl(40_60%_72%)] !bg-[hsl(40_80%_93%)] hover:!bg-[hsl(40_80%_90%)]" : ""}
+            className={!visitsError && notBilledList.length > 0 ? "!bg-[hsl(40_80%_93%)] hover:!bg-[hsl(40_80%_90%)]" : ""}
             onClick={visitsLoading || noData || visitsError ? undefined : () => setNotBilledOpen(true)}
           />
         </div>
 
-        {/* ── Period, dates and filters in one card ── */}
-        <div className={`${CARD} flex flex-col gap-3.5 p-4`}>
+        {/* ── Period, dates and filters in one panel ── */}
+        <div className={FILTER_PANEL}>
         {/* The same tabs, dates and calendar as Reports */}
         <div className="flex flex-wrap items-center gap-3">
           <div
@@ -955,7 +1023,7 @@ export default function Billing() {
 
         {/* ── Table ── */}
         <div className={PANEL}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border)/.72)] px-5 py-3.5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border)/.72)] bg-[hsl(var(--muted)/.35)] px-6 py-3">
             <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
               {hasFilters
                 ? `${visible.length} of ${inPeriod.length} shown`
@@ -979,7 +1047,6 @@ export default function Billing() {
             <span>Patient</span>
             <span>Owner</span>
             <span>Service &amp; staff</span>
-            <span>Invoice</span>
             <span className="text-right lg:pr-3">Total</span>
             <span>Status</span>
             <span className="text-right">Action</span>
@@ -1027,21 +1094,22 @@ export default function Billing() {
           ) : (
             pageRows.map((inv) => {
               const staff = assignedStaffLines(inv, staffById);
-              const staffLine = staff ? `${staff.name}${staff.role ? ` · ${staff.role}` : ""}` : "Unassigned";
               const status = payStatus(inv);
+              const profile = inv.pet_id ? petProfiles[inv.pet_id] : undefined;
+              const ownerPhone = profile?.owner_id ? ownerPhones[profile.owner_id] : null;
               // Everyone who collected a payment, with their title (Dr., Mr., Mrs., ...).
               const by = [...new Set(inv.payments.map((p) => collectorName(p.recorded_by, staffById)).filter(Boolean))].join(", ");
               return (
                 <div
                   key={inv.id}
-                  className={`grid gap-3 border-b border-[hsl(var(--border)/.55)] px-5 py-3.5 transition last:border-0 hover:bg-[hsl(var(--muted)/.35)] ${TABLE_MIN} lg:items-center lg:px-6 ${ROW_COLS}`}
+                  className={`grid gap-3 lg:gap-x-6 border-b border-[hsl(var(--border)/.55)] px-6 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.35)] ${TABLE_MIN} lg:items-center ${ROW_COLS}`}
                 >
                   <div className="flex items-center justify-between lg:block">
                     <div>
-                      <p className="text-[14px] font-bold tabular-nums">{inv.scheduled_time ? fmtSlot(inv.scheduled_time) : "—"}</p>
-                      <p className="mt-0.5 text-[12.5px] text-[hsl(var(--muted-foreground))]">
+                      <p className="text-[12px] font-bold leading-4 text-[hsl(var(--muted-foreground))]">
                         {safeDate(inv.requested_date, { weekday: "short", month: "short", day: "numeric" })}
                       </p>
+                      <p className="text-[15px] font-bold leading-5 tabular-nums">{inv.scheduled_time ? fmtSlot(inv.scheduled_time) : "—"}</p>
                     </div>
                     <span className="lg:hidden"><StatusPill status={status} /></span>
                   </div>
@@ -1057,38 +1125,51 @@ export default function Billing() {
                     </div>
                     <div className="min-w-0">
                       <p className="break-words text-[14px] font-bold leading-snug">{inv.pet_name}</p>
-                      <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{inv.pet_species}</p>
+                      <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{patientMeta(inv, profile)}</p>
                     </div>
                   </div>
-                  <p className="min-w-0 break-words text-[14px] leading-snug" title={titleCase(inv.client_name)}>{titleCase(inv.client_name)}</p>
+                  <div className="min-w-0">
+                    <p className="break-words text-[14px] font-bold leading-snug" title={titleCase(inv.client_name)}>{titleCase(inv.client_name)}</p>
+                    <p className="truncate whitespace-nowrap text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={fmtPhone(ownerPhone)}>{fmtPhone(ownerPhone)}</p>
+                  </div>
                   <div className="min-w-0">
                     {/* The service name may use two lines; the full text shows on hover. */}
-                    <p className="line-clamp-2 break-words text-[14px] font-bold leading-snug" title={inv.service}>{inv.service}</p>
-                    <p
-                      title={staffLine === "Unassigned" ? "No staff assigned" : staffLine}
-                      className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]"
-                    >
-                      {staffLine}
+                    <p className="break-words text-[14px] font-bold leading-snug" title={inv.service}>
+                      {serviceLines(inv.service).map((line) => (
+                        <span key={line} className="block">{line}</span>
+                      ))}
+                    </p>
+                    {staff ? (
+                      <>
+                        <p title={staff.name} className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{staff.name}</p>
+                        {staff.role && (
+                          <p title={staff.role} className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{staff.role}</p>
+                        )}
+                      </>
+                    ) : (
+                      <p title="No staff assigned" className="text-[12.5px] font-bold leading-snug text-[hsl(40_55%_30%)]">Unassigned</p>
+                    )}
+                  </div>
+                  <div className="lg:pr-3 lg:text-right">
+                    <p className="text-[14px] font-bold tabular-nums">{peso(inv.total)}</p>
+                    <p className="mt-0.5 text-[12px] font-medium leading-4 tracking-[.02em] text-[hsl(var(--muted-foreground))] tabular-nums">
+                      #{inv.id.slice(0, 6).toUpperCase()}
                     </p>
                   </div>
-                  <p className="text-[12.5px] font-medium tracking-[.02em] text-[hsl(var(--muted-foreground))] tabular-nums">
-                    #{inv.id.slice(0, 6).toUpperCase()}
-                  </p>
-                  <p className="text-[14px] font-bold tabular-nums lg:pr-3 lg:text-right">{peso(inv.total)}</p>
                   <div className="hidden min-w-0 lg:block">
                     <StatusPill status={status} />
                     {status === "noamount" ? (
-                      <p className="mt-1 break-words pl-1 text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
+                      <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
                         Amount not entered
                       </p>
                     ) : status !== "paid" && (
-                      <p className="mt-1 break-words pl-1 text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
+                      <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
                         Balance {peso(Math.max(0, inv.total - paidAmount(inv)))}
                       </p>
                     )}
                     {by && (
-                      <p className="mt-1 break-words pl-1 text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={`Received by ${by}`}>
-                        Received by {by}
+                      <p className="mt-1 break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={`Received by ${by}`}>
+                        Received by<br /><strong className="font-semibold text-[hsl(var(--foreground))]">{by}</strong>
                       </p>
                     )}
                   </div>

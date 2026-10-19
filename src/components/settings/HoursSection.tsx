@@ -29,6 +29,8 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const CUSTOM = "custom";
+/* One shared empty list. A new [] on every render makes the effect below run again forever. */
+const NO_ROWS: Cat[] = [];
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 const CARD = "overflow-hidden rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))]";
@@ -297,7 +299,7 @@ function BreakSwitch({
 export default function HoursSection() {
   const queryClient = useQueryClient();
 
-  const { data: rows = [], isLoading } = useQuery<Cat[]>({
+  const { data: rows = NO_ROWS, isLoading } = useQuery<Cat[]>({
     queryKey: ["settings-hours"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)

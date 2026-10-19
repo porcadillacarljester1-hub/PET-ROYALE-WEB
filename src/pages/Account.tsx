@@ -5,13 +5,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAdminStore } from "@/store/adminStore";
 import { toast } from "sonner";
-import {
-  Loader2, Check, ChevronDown, Camera, Lock,
-} from "lucide-react";
+import { Loader2, Check, ChevronDown, Camera } from "lucide-react";
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
+const PAGE_WRAP = "mx-auto w-full max-w-[720px] space-y-5 px-5 pb-8 sm:px-8";
 const CARD =
   "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
 const BTN_OUTLINE =
@@ -67,23 +65,6 @@ function TextField({
   );
 }
 
-function LockedField({ id, label, value }: { id: string; label: string; value: string }) {
-  return (
-    <div>
-      <FieldLabel id={id} label={label} />
-      <div className="relative">
-        <input
-          id={id}
-          readOnly
-          value={value}
-          className={`${INPUT} cursor-default border-dashed border-[hsl(var(--border))] bg-[hsl(var(--muted)/.5)] pr-9 text-[hsl(var(--muted-foreground))]`}
-        />
-        <Lock size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-      </div>
-    </div>
-  );
-}
-
 function PickField({
   id, label, value, onChange, children,
 }: { id: string; label: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
@@ -114,11 +95,20 @@ function SectionHead({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ReadRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+      <dt className="text-[14px] text-[hsl(var(--muted-foreground))]">{label}</dt>
+      <dd className="break-words text-[14px] font-semibold sm:text-right">{value}</dd>
+    </div>
+  );
+}
+
 function SaveBar({
   isDirty, saving, canSave, onDiscard, onSave,
 }: { isDirty: boolean; saving: boolean; canSave: boolean; onDiscard: () => void; onSave: () => void }) {
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-[hsl(var(--border)/.7)] bg-[hsl(var(--card))] px-6 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border)/.7)] px-6 py-3.5">
       <p
         role="status"
         aria-live="polite"
@@ -183,13 +173,14 @@ export default function Account() {
 
   const savedTitle: string = profile?.title || "";
   const savedName: string = profile?.full_name || "";
+  // Not editable on this page any more, but still sent to the RPC unchanged
+  // so saving here never clears a phone number that is already stored.
   const savedPhone: string = profile?.phone || "";
   const avatarUrl: string | null = profile?.avatar_url || null;
 
   const [title, setTitle] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [cropFile, setCropFile] = useState<File | null>(null);
@@ -199,22 +190,18 @@ export default function Account() {
     setTitle(savedTitle);
     setFirstName(n.first);
     setLastName(n.last);
-    setPhone(savedPhone);
-  }, [savedTitle, savedName, savedPhone]);
+  }, [savedTitle, savedName]);
 
   const nextFullName = joinName(firstName, lastName);
   const isDirty =
     !!profile &&
-    (title !== savedTitle ||
-      nextFullName !== normalizeName(savedName) ||
-      phone.trim() !== savedPhone);
+    (title !== savedTitle || nextFullName !== normalizeName(savedName));
 
   const discard = () => {
     const n = splitName(savedName);
     setTitle(savedTitle);
     setFirstName(n.first);
     setLastName(n.last);
-    setPhone(savedPhone);
   };
 
   const refresh = async () => {
@@ -240,7 +227,7 @@ export default function Account() {
     }
     const name = nextFullName;
     setSaving(true);
-    const { error } = await callUpdate({ name, title, phone: phone.trim(), avatar: avatarUrl });
+    const { error } = await callUpdate({ name, title, phone: savedPhone, avatar: avatarUrl });
     setSaving(false);
     if (error) { toast.error(profileError(error, "Couldn't save your details.")); return; }
     useAdminStore.setState({ fullName: name, title: title || null });
@@ -334,164 +321,112 @@ export default function Account() {
     );
   }
 
-  const access = profile.protected
-    ? { label: "Developer", chip: "bg-[hsl(var(--muted))] text-[hsl(var(--foreground))]" }
+  const accessLabel = profile.protected
+    ? "Developer"
     : profile.role === "admin"
-      ? { label: "Administrator", chip: "bg-[hsl(40_80%_90%)] text-[hsl(40_70%_26%)]" }
-      : { label: "Staff", chip: "bg-[hsl(var(--muted))] text-[hsl(var(--foreground))]" };
+      ? "Administrator"
+      : "Staff";
   const displayName = [title, nextFullName].filter(Boolean).join(" ");
 
   return (
     <AdminLayout title="Manage account">
       <div className={PAGE_WRAP}>
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] lg:items-start">
-          {/* ── Form ── */}
-          <section className={CARD} aria-label="Your account">
-            <p className="px-6 pt-5 text-[14px] leading-5 text-[hsl(var(--muted-foreground))]">
-              This is how you appear in Staff Management. Fields with a lock are set by an administrator.
-            </p>
-
-            <div className="space-y-6 px-6 pb-6 pt-5">
-              <div>
-                <SectionHead>You</SectionHead>
-                <div className="grid gap-4 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)]">
-                  <PickField id="account-title" label="Title" value={title} onChange={setTitle}>
-                    <option value="">None</option>
-                    {TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </PickField>
-                  <TextField
-                    label="First name"
-                    autoComplete="given-name"
-                    value={firstName}
-                    onChange={setFirstName}
-                  />
-                  <TextField
-                    label="Last name"
-                    autoComplete="family-name"
-                    value={lastName}
-                    onChange={setLastName}
-                    aria-describedby={lastName.trim() ? undefined : "account-last-hint"}
-                  />
+        {/* ── Photo and identity ── */}
+        <div className={`${CARD} p-5`}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--primary))] bg-[hsl(43_85%_93%)]">
+              {avatarUrl ? (
+                <img src={avatarUrl} alt="Your profile photo" className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-[26px] font-extrabold text-[hsl(var(--primary))]">{initialsOf(savedName)}</span>
+              )}
+              {photoBusy && (
+                <div className="absolute inset-0 flex items-center justify-center bg-[hsl(var(--background)/.7)]">
+                  <Loader2 className="h-6 w-6 animate-spin text-[hsl(var(--primary))]" />
                 </div>
-                {!lastName.trim() && (
-                  <p id="account-last-hint" className={HELP}>
-                    Last name is optional. Add it so your full name shows in Staff Management.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <SectionHead>Contact</SectionHead>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <TextField
-                      label="Phone number"
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      value={phone}
-                      onChange={setPhone}
-                      aria-describedby="account-phone-hint"
-                    />
-                    <p id="account-phone-hint" className={HELP}>Shown to the team in Staff Management.</p>
-                  </div>
-                  <div>
-                    <LockedField id="account-email" label="Email" value={profile.email || "—"} />
-                    <p className={HELP}>This is your sign-in.</p>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <SectionHead>Your role</SectionHead>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <LockedField id="account-job" label="Job title" value={profile.job_title || "Not set"} />
-                  <LockedField id="account-second" label="Also works as" value={profile.secondary_title || "None"} />
-                  <LockedField id="account-access" label="Access level" value={access.label} />
-                </div>
-                <p className={HELP}>Job titles and access are set by the Clinic Owner in Staff Management.</p>
-              </div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="break-words text-[18px] font-extrabold leading-6 tracking-[-.01em]">{displayName || "Your name"}</p>
+              <p className="mt-0.5 text-[14px] text-[hsl(var(--muted-foreground))]">{profile.job_title || accessLabel}</p>
             </div>
 
-            <SaveBar isDirty={isDirty} saving={saving} canSave={isDirty && !saving} onDiscard={discard} onSave={handleSave} />
-          </section>
-
-          {/* ── Photo and how you appear ── */}
-          <aside className="space-y-4">
-            <div className={`${CARD} p-5`}>
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--primary))] bg-[hsl(43_85%_93%)]">
-                  {avatarUrl ? (
-                    <img src={avatarUrl} alt="Your profile photo" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="text-[26px] font-extrabold text-[hsl(var(--primary))]">{initialsOf(savedName)}</span>
-                  )}
-                  {photoBusy && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[hsl(var(--background)/.7)]">
-                      <Loader2 className="h-6 w-6 animate-spin text-[hsl(var(--primary))]" />
-                    </div>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="break-words text-[18px] font-extrabold leading-6 tracking-[-.01em]">{displayName || "Your name"}</p>
-                  <p className="mt-0.5 text-[14px] text-[hsl(var(--muted-foreground))]">{profile.job_title || access.label}</p>
-                </div>
-              </div>
-
-              <input
-                ref={fileRef}
-                type="file"
-                accept={PHOTO_TYPES.join(",")}
-                className="hidden"
-                onChange={(e) => void handlePhotoChosen(e.target.files?.[0])}
-              />
-              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <input
+              ref={fileRef}
+              type="file"
+              accept={PHOTO_TYPES.join(",")}
+              className="hidden"
+              onChange={(e) => void handlePhotoChosen(e.target.files?.[0])}
+            />
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={photoBusy}
+                className={BTN_OUTLINE}
+              >
+                <Camera size={16} aria-hidden="true" /> {avatarUrl ? "Change photo" : "Upload photo"}
+              </button>
+              {avatarUrl && (
                 <button
                   type="button"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={handleRemovePhoto}
                   disabled={photoBusy}
-                  className={BTN_OUTLINE}
+                  className={`h-10 rounded-[10px] px-2 text-[14px] font-bold text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--foreground))] disabled:opacity-40 ${FOCUS_RING}`}
                 >
-                  <Camera size={16} aria-hidden="true" /> {avatarUrl ? "Change photo" : "Upload photo"}
+                  Remove
                 </button>
-                {avatarUrl && (
-                  <button
-                    type="button"
-                    onClick={handleRemovePhoto}
-                    disabled={photoBusy}
-                    className={`h-10 rounded-[10px] px-2 text-[14px] font-bold text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--foreground))] disabled:opacity-40 ${FOCUS_RING}`}
-                  >
-                    Remove
-                  </button>
-                )}
+              )}
+            </div>
+          </div>
+          <p className="mt-3 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
+            JPG, PNG or WebP, up to 2 MB. You can frame it before it saves.
+          </p>
+        </div>
+
+        {/* ── Form ── */}
+        <section className={CARD} aria-label="Your account">
+          <div className="space-y-7 px-6 pb-6 pt-5">
+            <div>
+              <SectionHead>Name</SectionHead>
+              <div className="grid gap-4 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)]">
+                <PickField id="account-title" label="Title" value={title} onChange={setTitle}>
+                  <option value="">None</option>
+                  {TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
+                </PickField>
+                <TextField
+                  label="First name"
+                  autoComplete="given-name"
+                  value={firstName}
+                  onChange={setFirstName}
+                />
+                <TextField
+                  label="Last name · optional"
+                  autoComplete="family-name"
+                  value={lastName}
+                  onChange={setLastName}
+                  aria-describedby="account-name-hint"
+                />
               </div>
-              <p className="mt-2.5 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
-                JPG, PNG or WebP, up to 2 MB. You can frame it before it saves.
+              <p id="account-name-hint" className={HELP}>
+                Shown in Staff Management as <strong className="font-bold">{displayName || "your name"}</strong>.
               </p>
             </div>
 
             <div>
-              <p className="mb-2 px-1 text-[14px] font-bold">How you appear in Staff Management</p>
-              <div className={`${CARD} flex flex-wrap items-center gap-3 px-4 py-3.5`}>
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[hsl(var(--primary))] bg-[hsl(43_85%_93%)]">
-                  {avatarUrl ? (
-                    <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="text-[14px] font-extrabold text-[hsl(var(--primary))]">{initialsOf(savedName)}</span>
-                  )}
-                </div>
-                <div className="min-w-[140px] flex-1">
-                  <p className="break-words text-[14px] font-bold">{displayName || "Your name"}</p>
-                  <p className="break-all text-[12.5px] text-[hsl(var(--muted-foreground))]">{profile.email || "—"}</p>
-                </div>
-                <span className={`inline-flex h-7 items-center rounded-full px-3 text-[13px] font-bold ${access.chip}`}>
-                  {access.label}
-                </span>
-              </div>
-              <p className={`${HELP} px-1`}>Phone {phone.trim() || "not set"}</p>
+              <SectionHead>Sign-in and role</SectionHead>
+              <dl className="divide-y divide-[hsl(var(--card-border))]">
+                <ReadRow label="Email (sign-in)" value={profile.email || "—"} />
+                <ReadRow label="Job title" value={profile.job_title || "Not set"} />
+                <ReadRow label="Also works as" value={profile.secondary_title || "None"} />
+                <ReadRow label="Access level" value={accessLabel} />
+              </dl>
+              <p className={HELP}>These can't be edited here. The Clinic Owner sets them in Staff Management.</p>
             </div>
-          </aside>
-        </div>
+          </div>
+
+          <SaveBar isDirty={isDirty} saving={saving} canSave={isDirty && !saving} onDiscard={discard} onSave={handleSave} />
+        </section>
       </div>
 
       <PhotoCropper

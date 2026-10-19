@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import AdminLayout from "@/components/AdminLayout";
+import AttendanceTab from "@/components/AttendanceTab";
 import { useAdminStore } from "@/store/adminStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { passwordProblem, PASSWORD_RULES } from "@/lib/passwordPolicy";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -13,6 +15,7 @@ import {
 import {
   Check, Loader2, UserCog, ShieldCheck, ShieldOff,
   KeyRound, Trash2, AlertTriangle, Eye, EyeOff, Mail, ChevronDown, Search, Plus,
+  MoreVertical,
   type LucideIcon,
 } from "lucide-react";
 
@@ -39,11 +42,15 @@ interface StaffRow {
   phone: string | null;
 }
 
-const fetchStaff = async (): Promise<StaffRow[]> => {
-  const { data, error } = await (supabase as any)
+const EMPTY_STAFF: StaffRow[] = [];
+const fetchStaff = async (role: "admin" | "staff", userId: string | null): Promise<StaffRow[]> => {
+  if (role === "staff" && !userId) throw new Error("Your staff profile is unavailable.");
+  let query = (supabase as any)
     .from("staff")
     .select("id, user_id, full_name, email, role, status, created_at, title, job_title, secondary_title, protected, avatar_url, phone")
     .order("created_at", { ascending: false });
+  if (role === "staff") query = query.eq("user_id", userId);
+  const { data, error } = await query;
   if (error) throw error;
   return data || [];
 };
@@ -98,28 +105,32 @@ async function deleteJobTitleOption(id: string) {
    move these into one shared file and import them everywhere. */
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-/* Same look as the Dashboard and Appointments screens: 1px cards with a soft
-   shadow, small sentence-case table headings, 10px-radius controls and a 44px
-   toolbar row. */
-const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
+/* Full-bleed layout: no side margins and no max width. Every panel is a flat,
+   full-width band separated by 1px lines, like the Reports and Appointments
+   screens. */
+const PAGE_WRAP = "w-full";
+/* The Attendance tab keeps the padded page it was built for. */
+const ATTENDANCE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
 const CARD =
-  "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
-/* PANEL clips its rows to the rounded corners; CARD does not. */
-const PANEL = `overflow-hidden ${CARD}`;
+  "rounded-xl border border-[hsl(var(--border))] bg-white shadow-[0_1px_2px_rgb(15_36_71/.04)]";
+/* PANEL clips row content; CARD does not. */
+const PANEL =
+  "overflow-hidden border-b border-[hsl(var(--border))] bg-white";
+/* The table switches from stacked cards to columns at 1024px (lg). */
 const TABLE_HEAD =
-  "hidden gap-4 border-y border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] xl:grid";
+  "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.5)] px-5 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] sm:px-6 lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
 const SEG_TRACK =
-  "inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] p-1";
+  "inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const segTab = (active: boolean) =>
-  `flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+  `flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
     active
       ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
       : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
   }`;
-/* Toolbar and table-state buttons: 10px radius, as on the Dashboard. */
+/* Toolbar and table-state buttons. */
 const ADD_BTN =
-  `inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.25)] transition hover:opacity-90 ${FOCUS_RING}`;
+  `inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:opacity-90 ${FOCUS_RING}`;
 const OUTLINE_BTN =
   `inline-flex h-10 items-center justify-center rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`;
 
@@ -128,7 +139,7 @@ function SearchField({
   label, value, onChange, className = "",
 }: { label: string; value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <label className={`flex h-11 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
+    <label className={`flex h-11 items-center gap-2 rounded-xl border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
       <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
       <input
         type="search"
@@ -142,34 +153,35 @@ function SearchField({
   );
 }
 
+/* Form fields: the label sits above a 48px box, the same in every dialog. */
 const FLOAT_BOX =
-  "w-full rounded-[16px] border-[1.5px] border-[hsl(var(--input))] bg-[hsl(var(--card))] text-[16px] font-medium transition focus:border-[hsl(var(--primary))] focus:outline-none";
-const FLOAT_LABEL_UP = "pointer-events-none absolute left-4 top-2 text-[13px] font-medium leading-4 text-[hsl(var(--muted-foreground))]";
+  "w-full rounded-xl border border-[hsl(var(--input))] bg-white text-[15px] font-medium transition placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)]";
+const FIELD_LABEL = "mb-1.5 block text-[13px] font-semibold";
 
 function FloatInput({
-  label, value, onChange, type = "text", className = "", trailing, ...rest
+  label, value, onChange, type = "text", className = "", trailing, hideLabel, ...rest
 }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; className?: string;
   /** A button or icon that sits inside the right edge of the field (for example the eye on a password). */
   trailing?: React.ReactNode;
+  /** Keep the label for screen readers but don't show it (the field has a placeholder instead). */
+  hideLabel?: boolean;
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
+  const id = useId();
   return (
-    <div className={`relative ${className}`}>
-      <input
-        {...rest}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder=" "
-        aria-label={label}
-        className={`peer h-14 ${FLOAT_BOX} pb-1.5 pl-4 pt-6 ${trailing ? "pr-12" : "pr-4"}`}
-      />
-      <span
-        className="pointer-events-none absolute left-4 top-[16px] text-[16px] leading-6 text-[hsl(var(--muted-foreground))] transition-all peer-focus:top-2 peer-focus:text-[13px] peer-focus:leading-4 peer-[:not(:placeholder-shown)]:top-2 peer-[:not(:placeholder-shown)]:text-[13px] peer-[:not(:placeholder-shown)]:leading-4"
-      >
-        {label}
-      </span>
-      {trailing && <div className="absolute right-3 top-1/2 -translate-y-1/2">{trailing}</div>}
+    <div className={className}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : FIELD_LABEL}>{label}</label>
+      <div className="relative">
+        <input
+          {...rest}
+          id={id}
+          type={type}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`h-12 ${FLOAT_BOX} pl-3.5 ${trailing ? "pr-12" : "pr-3.5"}`}
+        />
+        {trailing && <div className="absolute right-2 top-1/2 -translate-y-1/2">{trailing}</div>}
+      </div>
     </div>
   );
 }
@@ -180,20 +192,23 @@ function FloatSelect({
   label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
   children: React.ReactNode; className?: string; disabled?: boolean; title?: string;
 }) {
+  const id = useId();
   return (
-    <div className={`relative ${className}`}>
-      <select
-        value={value}
-        onChange={onChange}
-        aria-label={label}
-        disabled={disabled}
-        title={title}
-        className={`h-14 appearance-none ${FLOAT_BOX} pb-1 pl-4 pr-10 pt-6 disabled:opacity-50`}
-      >
-        {children}
-      </select>
-      <span className={FLOAT_LABEL_UP}>{label}</span>
-      <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+    <div className={className}>
+      <label htmlFor={id} className={FIELD_LABEL}>{label}</label>
+      <div className="relative">
+        <select
+          id={id}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          title={title}
+          className={`h-12 appearance-none ${FLOAT_BOX} pl-3.5 pr-10 disabled:opacity-50`}
+        >
+          {children}
+        </select>
+        <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+      </div>
     </div>
   );
 }
@@ -213,12 +228,16 @@ function EyeToggle({ shown, onClick }: { shown: boolean; onClick: () => void }) 
   );
 }
 
-/* Toolbar buttons: one height and the same pill shape as the app. */
+/* Dialog buttons: one height and the same rounded shape as the Appointments
+   toolbar buttons. */
 const CTL_BASE =
-  `flex h-12 items-center justify-center rounded-full text-[16px] font-bold ${FOCUS_RING}`;
-const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))]";
+  `flex h-12 items-center justify-center rounded-xl text-[15px] font-bold ${FOCUS_RING}`;
+const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-white text-[hsl(var(--primary))]";
 const BTN_SOLID =
-  "flex items-center justify-center rounded-full bg-[hsl(var(--primary))] text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none";
+  "flex items-center justify-center rounded-xl bg-[hsl(var(--primary))] text-[15px] font-bold text-[hsl(var(--primary-foreground))] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))]";
+/* The panel every dialog on this screen sits in. */
+const DIALOG_PANEL =
+  "rounded-[20px] border border-[hsl(var(--card-border))] bg-white [&>button]:hidden";
 
 /* Placeholder colour for every skeleton on this screen. Stops pulsing for
    people who have reduced motion turned on. */
@@ -287,7 +306,7 @@ function RolePill({ role, label }: { role: StaffRole; label?: string }) {
   );
 }
 
-/* One "Manage" button per row. Everything that can be done to an account is a
+/* One three-dot button per row. Everything that can be done to an account is a
    labelled item in its menu. An item that isn't available stays visible and
    says why, so nobody wonders whether something is broken. The menu is
    positioned on screen (not inside the table) so the table's rounded edge
@@ -371,11 +390,11 @@ function ActionMenu({ items, name }: { items: MenuItem[]; name: string }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Manage ${name}`}
-        className={`flex h-9 items-center gap-1.5 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-3.5 text-[14px] font-bold text-[hsl(var(--primary))] transition ${
+        className={`flex h-11 w-11 items-center justify-center rounded-full text-[hsl(var(--primary))] transition ${
           open ? "bg-[hsl(var(--muted))]" : "bg-transparent hover:bg-[hsl(var(--muted))]"
         } ${FOCUS_RING}`}
       >
-        Manage <ChevronDown size={14} strokeWidth={2.5} aria-hidden="true" />
+        <MoreVertical size={20} aria-hidden="true" />
       </button>
       {open && pos && (
         <>
@@ -395,10 +414,10 @@ function ActionMenu({ items, name }: { items: MenuItem[]; name: string }) {
   );
 }
 
-const GROUP_LABEL = "mb-2 mt-3.5 text-[13px] font-bold uppercase tracking-[.12em] text-[hsl(var(--muted-foreground))]";
+const GROUP_LABEL = "mb-3 mt-7 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]";
 /* Staff member · Role · Access · Added · Action. Status is not a column: an
    account is active unless the row says "Suspended". */
-const ROW_COLS = "xl:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_140px_120px_132px]";
+const ROW_COLS = "lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_140px_120px_100px]";
 
 function fmtDate(iso: string) {
   const d = new Date(iso);
@@ -534,11 +553,11 @@ function ManageJobTitlesDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="!flex max-h-[80vh] max-w-[460px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-4 pt-6">
+        <DialogContent className={`!flex max-h-[80vh] max-w-[520px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
+          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
             <div>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Manage job titles</h2>
-              <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">What each person actually does</p>
+              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Manage job titles</DialogTitle>
+              <p className="mt-2 text-[14px] text-[hsl(var(--muted-foreground))]">What each person actually does</p>
             </div>
             <button
               onClick={close}
@@ -547,10 +566,12 @@ function ManageJobTitlesDialog({
               Close
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-            <div className="flex items-start gap-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6 pt-6">
+            <div className="flex items-center gap-3">
               <FloatInput
                 label="New job title"
+                hideLabel
+                placeholder="New job title"
                 value={newName}
                 onChange={setNewName}
                 onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
@@ -559,12 +580,12 @@ function ManageJobTitlesDialog({
               <button
                 onClick={handleAdd}
                 disabled={adding || !newName.trim()}
-                className={`${BTN_SOLID} h-14 px-6`}
+                className={`${BTN_SOLID} h-12 px-6`}
               >
                 {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
               </button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-[24px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4">
+            <div className="mt-5 overflow-hidden rounded-[14px] border border-[hsl(var(--card-border))] bg-white px-4">
               {isLoading ? (
                 <div className="flex justify-center py-8">
                   <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
@@ -577,12 +598,14 @@ function ManageJobTitlesDialog({
                 titles.map((t, i) => (
                   <div
                     key={t.id}
-                    className={`flex items-center gap-3 py-3 ${i < titles.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
+                    className={`flex items-center gap-3 py-2.5 ${i < titles.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
                   >
                     {editingId === t.id ? (
                       <>
                         <FloatInput
                           label="Name"
+                          hideLabel
+                          placeholder="Name"
                           value={editingName}
                           onChange={setEditingName}
                           onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
@@ -605,18 +628,18 @@ function ManageJobTitlesDialog({
                       </>
                     ) : (
                       <>
-                        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">{t.name}</span>
+                        <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{t.name}</span>
                         <button
                           onClick={() => startEdit(t)}
                           aria-label={`Rename ${t.name}`}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline"
                         >
                           Rename
                         </button>
                         <button
                           onClick={() => setDeleteTarget(t)}
                           aria-label={`Delete ${t.name}`}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--destructive))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[hsl(var(--destructive))] hover:underline"
                         >
                           Delete
                         </button>
@@ -627,7 +650,7 @@ function ManageJobTitlesDialog({
               )}
             </div>
           </div>
-          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
+          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-8 py-4">
             <button onClick={close} className={`${BTN_SOLID} h-12 w-full`}>
               Done
             </button>
@@ -635,7 +658,7 @@ function ManageJobTitlesDialog({
         </DialogContent>
       </Dialog>
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))]">
+        <AlertDialogContent className="rounded-[20px] border border-[hsl(var(--card-border))] bg-white">
           <AlertDialogHeader>
             <AlertDialogTitle className="font-bold tracking-[-.02em] text-lg">Delete this job title?</AlertDialogTitle>
             <AlertDialogDescription className="leading-relaxed text-[hsl(var(--muted-foreground))]">
@@ -644,11 +667,11 @@ function ManageJobTitlesDialog({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="h-12 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary))]">Keep it</AlertDialogCancel>
+            <AlertDialogCancel className="h-12 rounded-xl border-[1.5px] border-[hsl(var(--primary))] px-6 text-[15px] font-bold text-[hsl(var(--primary))]">Keep it</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="h-12 rounded-full bg-[hsl(var(--destructive))] px-6 text-[16px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90"
+              className="h-12 rounded-xl bg-[hsl(var(--destructive))] px-6 text-[15px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90"
             >
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
             </AlertDialogAction>
@@ -669,8 +692,20 @@ export default function StaffManagement() {
   const queryClient = useQueryClient();
  
   const myUserId = useAdminStore((s) => s.id);
+  const role = useAdminStore((s) => s.role);
+  const isStaff = role === "staff";
 
-  const { data: staff = [], isLoading, isError, refetch } = useQuery({ queryKey: ["staff"], queryFn: fetchStaff, refetchOnWindowFocus: true });
+  const { data: staff = EMPTY_STAFF, isLoading, isError, refetch } = useQuery({
+    queryKey: ["staff", role, myUserId],
+    queryFn: () => fetchStaff(role ?? "staff", myUserId),
+    enabled: role === "admin" || role === "staff",
+    refetchOnWindowFocus: true,
+  });
+  /* The route picks the screen: /staff is Staff Accounts and
+     /staff/attendance is Attendance. A regular staff member only has
+     Attendance. */
+  const location = useLocation();
+  const activeView = isStaff || location.pathname.endsWith("/attendance") ? "attendance" : "staff";
 
   /* Keeps photos (and everything else on a row) current. When someone changes
      their photo under Settings → Your account, their staff row changes; this
@@ -739,6 +774,11 @@ export default function StaffManagement() {
   };
 
   const shown = useMemo(() => staff.filter((s) => !HIDDEN_STAFF_IDS.includes(s.id)), [staff]);
+
+  const me = staff.find((s) => s.user_id === myUserId);
+  const isSuperAdmin = !!me?.protected;
+  const canManageRoles = isSuperAdmin || isClinicOwner(me?.job_title);
+
   /* `admins` is every administrator account (any status), so the
      Administrators tab's number always matches the rows it lists. */
   const counts = useMemo(() => ({
@@ -778,10 +818,6 @@ export default function StaffManagement() {
   const isSelf = (s: StaffRow) => s.user_id === myUserId;
   const isLastAdmin = (s: StaffRow) =>
     s.role === "admin" && s.status === "active" && allActiveAdmins <= 1;
-
-  const me = staff.find((s) => s.user_id === myUserId);
-  const isSuperAdmin = !!me?.protected;
-  const canManageRoles = isSuperAdmin || isClinicOwner(me?.job_title);
 
   /* What can be changed on an account, and why not when it can't. These are
      the same rules the row used to apply to its dropdowns, in one place. */
@@ -1015,20 +1051,15 @@ export default function StaffManagement() {
 
   return (
     <AdminLayout
-      title="Staff Management"
-      subtitle="Who can sign in, and what they can do"
-      actions={
-        <button onClick={() => setShowCreate(true)} className={ADD_BTN}>
-          <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
-          Add staff
-        </button>
-      }
-      adminOnly
+      title={activeView === "attendance" ? "Attendance" : "Staff Accounts"}
+      subtitle={activeView === "staff" ? "Who can sign in, and what they can do" : isStaff ? "Your attendance record" : "Daily attendance for your staff"}
     >
       <div className={PAGE_WRAP}>
 
-        {/* ── Toolbar: tabs and search ── */}
-        <div className={`${CARD} flex flex-wrap items-center gap-3 p-4`}>
+        {activeView === "staff" ? (
+          <>
+        {/* ── Toolbar: tabs, search and Add staff ── */}
+        <div className={`${PANEL} flex flex-wrap items-center gap-3 px-5 py-3 sm:px-6`}>
           <div role="group" aria-label="Show accounts" className={SEG_TRACK}>
             {TABS.map((t) => {
               const active = tab === t.key;
@@ -1061,6 +1092,11 @@ export default function StaffManagement() {
             onChange={setQuery}
             className="min-w-[200px] max-w-[460px] flex-1 basis-[280px]"
           />
+
+          <button onClick={() => setShowCreate(true)} className={`${ADD_BTN} ml-auto`}>
+            <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+            Add staff
+          </button>
         </div>
 
         {/* ── Table ── */}
@@ -1080,10 +1116,10 @@ export default function StaffManagement() {
               {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className={`grid grid-cols-2 gap-3 border-b border-[hsl(var(--border)/.55)] px-5 py-3.5 last:border-0 xl:items-center xl:gap-4 xl:px-6 ${ROW_COLS}`}
+                  className={`grid grid-cols-2 gap-3 border-b border-[hsl(var(--border)/.55)] px-5 py-4 last:border-0 sm:px-6 lg:items-center lg:gap-4 ${ROW_COLS}`}
                   aria-hidden="true"
                 >
-                  <div className="col-span-2 flex min-w-0 items-center gap-3 xl:col-span-1">
+                  <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">
                     <div className={`h-10 w-10 shrink-0 rounded-full ${SKELETON}`} />
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className={`h-4 w-3/5 rounded-full ${SKELETON}`} />
@@ -1093,8 +1129,8 @@ export default function StaffManagement() {
                   <div className={`h-4 w-3/5 rounded-full ${SKELETON}`} />
                   <div className={`h-7 w-24 rounded-full ${SKELETON}`} />
                   <div className={`h-4 w-20 rounded-full ${SKELETON}`} />
-                  <div className="col-span-2 flex items-center justify-end xl:col-span-1">
-                    <div className={`h-9 w-24 rounded-[10px] ${SKELETON}`} />
+                  <div className="col-span-2 flex items-center justify-end lg:col-span-1">
+                    <div className={`h-9 w-9 rounded-full ${SKELETON}`} />
                   </div>
                 </div>
               ))}
@@ -1134,6 +1170,17 @@ export default function StaffManagement() {
               const { self, lastAdmin } = rules;
               const suspended = s.status === "suspended";
               const canEditAnything = !rules.jobLocked || rules.secondEditable || rules.roleEditable;
+              const ownerAccountLocked = isClinicOwner(s.job_title) && !isSuperAdmin;
+              const protectedAccountLocked = s.protected && !self && !isSuperAdmin;
+              const adminAccountLocked = s.role === "admin" && !canManageRoles;
+              const accountActionsLocked = ownerAccountLocked || protectedAccountLocked || adminAccountLocked;
+              const accountActionsWhy = ownerAccountLocked
+                ? "Only a system administrator can manage the Clinic Owner account"
+                : protectedAccountLocked
+                  ? "This account is protected"
+                  : adminAccountLocked
+                    ? "Only the Clinic Owner can manage administrator accounts"
+                    : "";
 
               /* Every action, labelled. One that can't be used says why. */
               const menuItems: MenuItem[] = [
@@ -1167,14 +1214,16 @@ export default function StaffManagement() {
                       label: "Restore access",
                       icon: ShieldCheck,
                       onClick: () => run(s.id, () => callManageStaff({ action: "reactivate", staff_id: s.id }), "Account restored."),
+                      disabled: accountActionsLocked,
+                      why: accountActionsWhy,
                     }
                   : {
                       key: "suspend",
                       label: "Suspend account",
                       icon: ShieldOff,
                       onClick: () => run(s.id, () => callManageStaff({ action: "suspend", staff_id: s.id }), "Account suspended."),
-                      disabled: self || lastAdmin,
-                      why: self ? "You can't suspend yourself" : "The last administrator can't be suspended",
+                      disabled: self || lastAdmin || accountActionsLocked,
+                      why: self ? "You can't suspend yourself" : lastAdmin ? "The last administrator can't be suspended" : accountActionsWhy,
                     },
                 {
                   key: "delete",
@@ -1182,24 +1231,24 @@ export default function StaffManagement() {
                   icon: Trash2,
                   danger: true,
                   onClick: () => setDeleteTarget(s),
-                  disabled: self || lastAdmin,
-                  why: self ? "You can't delete your own account" : "The last administrator can't be deleted",
+                  disabled: self || lastAdmin || accountActionsLocked,
+                  why: self ? "You can't delete your own account" : lastAdmin ? "The last administrator can't be deleted" : accountActionsWhy,
                 },
               ];
 
               return (
                 <div
                   key={s.id}
-                  className={`grid grid-cols-2 gap-x-4 gap-y-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 transition last:border-0 xl:items-center xl:px-6 ${ROW_COLS} ${
+                  className={`grid grid-cols-2 gap-x-4 gap-y-3 border-b border-[hsl(var(--border)/.7)] px-5 py-4 transition last:border-0 sm:px-6 lg:items-center ${ROW_COLS} ${
                     suspended ? "bg-[hsl(var(--muted)/.4)]" : "hover:bg-[hsl(var(--muted)/.45)]"
                   }`}
                 >
                   {/* Staff member: photo (or initials) in the navy ring */}
-                  <div className="col-span-2 flex min-w-0 items-center gap-3 xl:col-span-1">
-                    <RingAvatar src={s.avatar_url} name={s.full_name} className={`h-10 w-10 ${suspended ? "grayscale" : ""}`} />
+                  <div className="col-span-2 flex min-w-0 items-center gap-3 lg:col-span-1">
+                    <RingAvatar src={s.avatar_url} name={s.full_name} className={`h-11 w-11 ${suspended ? "grayscale" : ""}`} />
                     <div className="min-w-0">
-                      <p className={`flex min-w-0 items-center gap-1.5 text-[14px] font-bold ${suspended ? "text-[hsl(var(--muted-foreground))]" : ""}`}>
-                        <span className="truncate">{s.title ? `${s.title} ${s.full_name}` : s.full_name}</span>
+                      <p className={`flex min-w-0 flex-wrap items-center gap-1.5 break-words text-[14px] font-bold ${suspended ? "text-[hsl(var(--muted-foreground))]" : ""}`}>
+                        <span className="min-w-0 break-words">{s.title ? `${s.title} ${s.full_name}` : s.full_name}</span>
                         {self && (
                           <span className="shrink-0 text-[12px] font-semibold text-[hsl(var(--muted-foreground))]">you</span>
                         )}
@@ -1209,7 +1258,7 @@ export default function StaffManagement() {
                           </span>
                         )}
                       </p>
-                      <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))]" title={s.email}>{s.email}</p>
+                      <p className="break-all text-[12.5px] text-[hsl(var(--muted-foreground))]" title={s.email}>{s.email}</p>
                       {s.phone && (
                         <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))]">{s.phone}</p>
                       )}
@@ -1235,8 +1284,8 @@ export default function StaffManagement() {
 
                   <p className="text-[14px]">{fmtDate(s.created_at)}</p>
 
-                  {/* Action: one Manage menu */}
-                  <div className="col-span-2 flex items-center justify-end xl:col-span-1">
+                  {/* Action: one three-dot menu */}
+                  <div className="col-span-2 flex items-center justify-end lg:col-span-1">
                     {busy ? (
                       <Loader2 size={20} className="animate-spin text-[hsl(var(--primary))]" aria-label="Working" />
                     ) : s.protected ? (
@@ -1253,7 +1302,7 @@ export default function StaffManagement() {
           )}
 
           {visible.length > 0 && (
-            <div className="border-t border-[hsl(var(--border)/.7)] px-6 py-3.5">
+            <div className="border-t border-[hsl(var(--border)/.7)] px-5 py-3.5 sm:px-6">
               <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
                 Showing <strong className="text-[hsl(var(--foreground))]">{visible.length}</strong> of{" "}
                 {shown.length} accounts{hasFilters ? " (filtered)" : ""}
@@ -1261,17 +1310,29 @@ export default function StaffManagement() {
             </div>
           )}
         </div>
+          </>
+        ) : (
+          <div className={ATTENDANCE_WRAP}>
+            <AttendanceTab
+              members={shown}
+              membersLoading={isLoading}
+              membersError={isError}
+              onRetryMembers={() => void refetch()}
+              canManageSchedule={isSuperAdmin || isClinicOwner(me?.job_title)}
+            />
+          </div>
+        )}
       </div>
 
       {/* ── Edit role & access ── */}
       <Dialog open={!!editTarget} onOpenChange={(o) => { if (!o && !savingEdit) setEditTarget(null); }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[520px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-0 pt-6">
+        <DialogContent className={`!flex max-h-[94vh] max-w-[560px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
+          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
             <div className="min-w-0">
-              <p className="mb-2 text-[13px] font-bold uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">
+              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]">
                 Staff account
               </p>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Edit role &amp; access</h2>
+              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Edit role &amp; access</DialogTitle>
             </div>
             <button
               onClick={() => setEditTarget(null)}
@@ -1282,9 +1343,9 @@ export default function StaffManagement() {
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-3">
-            <div className="mb-4 mt-4 flex items-center gap-3 rounded-[20px] border-[1.5px] border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4 py-3">
-              <RingAvatar src={editTarget?.avatar_url} name={editTarget?.full_name} className="h-11 w-11" />
+          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
+            <div className="mb-6 mt-5 flex items-center gap-3 rounded-[14px] border border-[hsl(var(--card-border))] bg-white px-4 py-3.5">
+              <RingAvatar src={editTarget?.avatar_url} name={editTarget?.full_name} className="h-12 w-12" />
               <div className="min-w-0">
                 <p className="truncate text-[16px] font-bold">
                   {editTarget?.title ? `${editTarget.title} ${editTarget.full_name}` : editTarget?.full_name}
@@ -1296,7 +1357,7 @@ export default function StaffManagement() {
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               <FloatSelect
                 label="Job title"
                 value={editJob}
@@ -1328,7 +1389,7 @@ export default function StaffManagement() {
                     <option value={editTarget.secondary_title}>{editTarget.secondary_title}</option>
                   )}
                 </FloatSelect>
-                <p className="mt-1.5 px-1 text-[13px] text-[hsl(var(--muted-foreground))]">
+                <p className="mt-2 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
                   For someone who covers two jobs. It shows under their job title.
                 </p>
                 {secondSameAsJob && (
@@ -1355,22 +1416,22 @@ export default function StaffManagement() {
                     aria-checked={on}
                     disabled={locked}
                     onClick={() => setEditRole(value)}
-                    className={`flex items-center gap-3 rounded-[18px] border-2 px-4 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING} ${
+                    className={`flex items-start gap-3 rounded-[14px] border-2 px-4 py-4 text-left disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING} ${
                       on
-                        ? "border-[hsl(var(--primary))] bg-[#E6E3D6]"
-                        : "border-[hsl(var(--card-border))] bg-[hsl(var(--card))] enabled:hover:bg-[hsl(var(--muted))]"
+                        ? "border-[hsl(var(--primary))] bg-[#F5F3EE]"
+                        : "border-[hsl(var(--card-border))] bg-white enabled:hover:bg-[hsl(var(--muted))]"
                     }`}
                   >
                     <span
-                      className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 ${
+                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
                         on ? "border-[hsl(var(--primary))]" : "border-[#C9C5B4]"
                       }`}
                     >
                       {on && <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--primary))]" />}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[16px] font-bold">{label}</span>
-                      <span className="block text-[14px] leading-snug text-[hsl(var(--muted-foreground))]">{sub}</span>
+                      <span className="block text-[15px] font-bold">{label}</span>
+                      <span className="mt-0.5 block text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{sub}</span>
                     </span>
                   </button>
                 );
@@ -1386,7 +1447,7 @@ export default function StaffManagement() {
             )}
           </div>
 
-          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
+          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-8 py-4">
             <button
               onClick={() => setEditTarget(null)}
               disabled={savingEdit}
@@ -1409,14 +1470,14 @@ export default function StaffManagement() {
 
       {/* ── Add staff member ── */}
       <Dialog open={showCreate} onOpenChange={(o) => { if (!o) setShowCreate(false); }}>
-        <DialogContent className="!flex max-h-[96vh] max-w-[680px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
+        <DialogContent className={`!flex max-h-[96vh] max-w-[640px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
           {/* Header (pinned) */}
-          <div className="flex shrink-0 items-start justify-between gap-3 px-7 pb-0 pt-5">
+          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
             <div>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Add staff member</h2>
-              <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">
+              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Add staff member</DialogTitle>
+              <DialogDescription className="mt-2 text-[14px] text-[hsl(var(--muted-foreground))]">
                 They&apos;ll use the email and password below to sign in.
-              </p>
+              </DialogDescription>
             </div>
             <button
               onClick={() => setShowCreate(false)}
@@ -1427,9 +1488,9 @@ export default function StaffManagement() {
           </div>
 
           {/* Body (scrolls if the screen is short) */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-3">
-            <p className={GROUP_LABEL}>Who they are</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)]">
+          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
+            <p className={`${GROUP_LABEL} !mt-5`}>Who they are</p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[130px_minmax(0,1fr)_minmax(0,1fr)]">
               <FloatSelect label="Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)}>
                 <option value="">None</option>
                 <option value="Dr.">Dr.</option>
@@ -1446,12 +1507,12 @@ export default function StaffManagement() {
               <button
                 type="button"
                 onClick={() => setShowManageJobTitles(true)}
-                className={`mb-2 rounded-full px-1 py-0.5 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`}
+                className={`mb-3 rounded-full px-1 py-0.5 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`}
               >
                 Manage job titles
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FloatSelect label="Job title" value={newJobTitle} onChange={(e) => setNewJobTitle(e.target.value)}>
                 <option value="">Select a job title</option>
                 {jobTitles
@@ -1467,7 +1528,7 @@ export default function StaffManagement() {
             </div>
 
             <p className={GROUP_LABEL}>Sign-in details</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <FloatInput label="Email" type="email" value={newEmail} onChange={setNewEmail} autoComplete="off" />
               <FloatInput
                 label="Temporary password"
@@ -1488,22 +1549,22 @@ export default function StaffManagement() {
                 }
               />
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
               {PASSWORD_RULES.map((r) => [r.label, r.test(newPassword)] as const).map(([label, ok]) => (
                 <span
                   key={label}
-                  className={`flex items-center gap-1.5 text-[14px] ${
+                  className={`flex items-center gap-2 text-[13px] ${
                     ok ? "font-semibold text-[hsl(145_42%_27%)]" : "text-[hsl(var(--muted-foreground))]"
                   }`}
                 >
                   {ok
-                    ? <Check size={16} strokeWidth={2.4} aria-hidden="true" />
-                    : <span className="h-4 w-4 rounded-full border-2 border-[#C9C5B4]" aria-hidden="true" />}
+                    ? <Check size={15} strokeWidth={2.4} aria-hidden="true" />
+                    : <span className="h-[15px] w-[15px] rounded-full border-[1.5px] border-[#B9B7AA]" aria-hidden="true" />}
                   {label}
                 </span>
               ))}
             </div>
-            <p className="mt-1 text-[14px] text-[hsl(var(--muted-foreground))]">
+            <p className="mt-3 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
               Share it with them directly. They can change it after signing in.
             </p>
 
@@ -1522,36 +1583,36 @@ export default function StaffManagement() {
                     aria-checked={on}
                     onClick={() => setNewRole(value)}
                     disabled={value === "admin" && !canManageRoles}
-                    className={`flex items-center gap-3 rounded-[18px] border-2 px-4 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
+                    className={`flex items-start gap-3 rounded-[14px] border-2 px-4 py-4 text-left disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
                       on
-                        ? "border-[hsl(var(--primary))] bg-[#E6E3D6]"
-                        : "border-[hsl(var(--card-border))] bg-[hsl(var(--card))] hover:bg-[hsl(var(--muted))]"
+                        ? "border-[hsl(var(--primary))] bg-[#F5F3EE]"
+                        : "border-[hsl(var(--card-border))] bg-white hover:bg-[hsl(var(--muted))]"
                     }`}
                   >
                     <span
-                      className={`flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border-2 ${
+                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
                         on ? "border-[hsl(var(--primary))]" : "border-[#C9C5B4]"
                       }`}
                     >
                       {on && <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--primary))]" />}
                     </span>
                     <span className="min-w-0">
-                      <span className="block text-[16px] font-bold">{label}</span>
-                      <span className="block text-[14px] text-[hsl(var(--muted-foreground))]">{sub}</span>
+                      <span className="block text-[15px] font-bold">{label}</span>
+                      <span className="mt-0.5 block text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{sub}</span>
                     </span>
                   </button>
                 );
               })}
             </div>
             {!canManageRoles && (
-              <p className="mt-1.5 text-[14px] text-[hsl(var(--muted-foreground))]">
+              <p className="mt-2 text-[13px] text-[hsl(var(--muted-foreground))]">
                 Only the Clinic Owner can create administrator accounts.
               </p>
             )}
           </div>
 
           {/* Footer (pinned) */}
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] px-7 pb-4 pt-3">
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] px-8 py-4">
             {missing.length > 0 && (
               <p
                 className="mr-auto hidden min-w-0 flex-1 truncate text-[14px] text-[hsl(var(--muted-foreground))] sm:block"
@@ -1582,13 +1643,13 @@ export default function StaffManagement() {
 
       {/* ── Reset password ── */}
       <Dialog open={!!resetTarget} onOpenChange={(o) => { if (!o) setResetTarget(null); }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[480px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-0 pt-6">
+        <DialogContent className={`!flex max-h-[94vh] max-w-[520px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
+          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
             <div className="min-w-0">
-              <p className="mb-2 text-[13px] font-bold uppercase tracking-[.14em] text-[hsl(var(--muted-foreground))]">
+              <p className="mb-1.5 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]">
                 Staff account
               </p>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Reset password</h2>
+              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Reset password</DialogTitle>
             </div>
             <button
               onClick={() => setResetTarget(null)}
@@ -1598,10 +1659,10 @@ export default function StaffManagement() {
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
             {/* Whose password this is */}
-            <div className="mb-4 mt-4 flex items-center gap-3 rounded-[20px] border-[1.5px] border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4 py-3">
-              <RingAvatar src={resetTarget?.avatar_url} name={resetTarget?.full_name} className="h-11 w-11" />
+            <div className="mb-6 mt-5 flex items-center gap-3 rounded-[14px] border border-[hsl(var(--card-border))] bg-white px-4 py-3.5">
+              <RingAvatar src={resetTarget?.avatar_url} name={resetTarget?.full_name} className="h-12 w-12" />
               <div className="min-w-0">
                 <p className="truncate text-[16px] font-bold">
                   {resetTarget?.title ? `${resetTarget.title} ${resetTarget.full_name}` : resetTarget?.full_name}
@@ -1613,7 +1674,7 @@ export default function StaffManagement() {
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               {resetSelf && (
                 <FloatInput
                   label="Current password"
@@ -1636,7 +1697,7 @@ export default function StaffManagement() {
             </div>
 
             {/* The rules, ticking off as they're met */}
-            <ul className="mb-1 mt-3 px-2" aria-label="Password requirements" aria-live="polite">
+            <ul className="mb-1 mt-4 px-1" aria-label="Password requirements" aria-live="polite">
               {PASSWORD_RULES.map((r) => {
                 const ok = r.test(resetPassword);
                 return (
@@ -1662,7 +1723,7 @@ export default function StaffManagement() {
               })}
             </ul>
 
-            <p className="mt-2 text-[14px] leading-5 text-[hsl(var(--muted-foreground))]">
+            <p className="mt-3 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
               {resetSelf
                 ? "Your old password stops working, and you'll use this one the next time you sign in."
                 : "Their old password stops working immediately. Give them this one directly."}
@@ -1675,7 +1736,7 @@ export default function StaffManagement() {
             )}
           </div>
 
-          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
+          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-8 py-4">
             <button
               onClick={() => setResetTarget(null)}
               className={`${CTL_BASE} ${CTL_FIELD} px-6 transition hover:bg-[hsl(var(--muted))]`}
@@ -1697,16 +1758,16 @@ export default function StaffManagement() {
 
       {/* ── Change access level ── */}
       <Dialog open={!!roleChange} onOpenChange={(o) => { if (!o) setRoleChange(null); }}>
-        <DialogContent className="max-w-[460px] rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-6 [&>button]:hidden">
-          <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">
+        <DialogContent className={`max-w-[480px] p-8 ${DIALOG_PANEL}`}>
+          <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">
             Change access for {roleChange?.staff.full_name}?
-          </h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-[hsl(var(--muted-foreground))]">
+          </DialogTitle>
+          <p className="mt-3 text-[15px] leading-relaxed text-[hsl(var(--muted-foreground))]">
             {roleChange?.newRole === "admin"
               ? "They'll become an administrator with full access, including managing staff accounts. This takes effect immediately."
               : "They'll lose administrator access and can no longer manage staff accounts. This takes effect immediately."}
           </p>
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-7 flex justify-end gap-3">
             <button
               onClick={() => setRoleChange(null)}
               className={`${CTL_BASE} ${CTL_FIELD} px-6 transition hover:bg-[hsl(var(--muted))]`}
@@ -1725,21 +1786,21 @@ export default function StaffManagement() {
 
       {/* ── Delete ── */}
       <Dialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <DialogContent className="max-w-[460px] rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-6 [&>button]:hidden">
+        <DialogContent className={`max-w-[480px] p-8 ${DIALOG_PANEL}`}>
           <div className="flex items-start gap-3">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--destructive))] text-[hsl(var(--destructive))]">
               <AlertTriangle size={22} aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Delete this account?</h2>
-              <p className="mt-2 text-[15px] leading-relaxed text-[hsl(var(--muted-foreground))]">
+              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Delete this account?</DialogTitle>
+              <p className="mt-3 text-[15px] leading-relaxed text-[hsl(var(--muted-foreground))]">
                 <strong className="text-[hsl(var(--foreground))]">{deleteTarget?.full_name}</strong> loses
                 access immediately and the account can&apos;t be restored. Suspending
                 keeps the record and can be undone.
               </p>
             </div>
           </div>
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-7 flex justify-end gap-3">
             <button
               onClick={() => setDeleteTarget(null)}
               className={`${CTL_BASE} ${CTL_FIELD} px-6 transition hover:bg-[hsl(var(--muted))]`}
@@ -1749,7 +1810,7 @@ export default function StaffManagement() {
             <button
               onClick={handleDelete}
               disabled={deleting}
-              className={`flex h-12 items-center justify-center rounded-full bg-[hsl(var(--destructive))] px-6 text-[16px] font-bold text-[hsl(var(--destructive-foreground))] disabled:opacity-60 ${FOCUS_RING}`}
+              className={`flex h-12 items-center justify-center rounded-xl bg-[hsl(var(--destructive))] px-6 text-[15px] font-bold text-[hsl(var(--destructive-foreground))] disabled:opacity-60 ${FOCUS_RING}`}
             >
               {deleting ? "Deleting…" : "Delete account"}
             </button>

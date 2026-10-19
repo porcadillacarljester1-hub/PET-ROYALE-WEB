@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import AdminLayout from "@/components/AdminLayout";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   Plus, X, Minus, Box, Package, Loader2, Settings2, Check, Clock3,
-  ChevronDown, Download, FileSpreadsheet, FileText, Search,
+  ChevronDown, Download, FileSpreadsheet, FileText, Search, MoreVertical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getProductImage } from "@/components/InventoryCard";
@@ -51,9 +51,9 @@ const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
    page title on the left and the header buttons on the right. */
 const PAGE_WRAP = "mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10";
 
-/* Compact controls, as on Appointments and Billing: 44px fields and buttons, 12px corners. */
-const BTN_SM_OUTLINE = `inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-[1.5px] border-[hsl(var(--primary))] bg-transparent px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const BTN_SM_SOLID = `inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[hsl(var(--primary))] px-5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.22)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none ${FOCUS_RING}`;
+/* Compact controls, as on Appointments and Billing: 40px fields and buttons, 10px corners. */
+const BTN_SM_OUTLINE = `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const BTN_SM_SOLID = `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.22)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none ${FOCUS_RING}`;
 
 const BTN_SOLID =
   "flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none";
@@ -68,7 +68,17 @@ const FIELD_ERROR = "mt-1.5 px-1 text-[14px] leading-snug text-[hsl(var(--destru
 const MENU_PANEL = "absolute right-0 top-[calc(100%+6px)] z-30 min-w-[200px] rounded-xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] p-1.5 shadow-[0_12px_32px_rgb(5_31_66/.18)]";
 const MENU_ITEM = `flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`;
 
-const LOW_STOCK_THRESHOLD = 10;
+/* Safety stock level (SSL): the units the clinic wants to keep on hand as a buffer.
+   Every item has its own level. At or below it, the item counts as "Running low";
+   at 0 it is "Out of stock". Items with no level saved yet use 10, the old fixed limit. */
+const DEFAULT_SAFETY_STOCK = 10;
+const safetyOf = (item: unknown): number => {
+  const raw = (item as { safety_stock?: number | null } | null)?.safety_stock;
+  return typeof raw === "number" && raw >= 0 ? raw : DEFAULT_SAFETY_STOCK;
+};
+/* 0 = out, 1 = at or below safety stock, 2 = healthy. */
+const stockState = (stock: number, safety: number): 0 | 1 | 2 =>
+  stock <= 0 ? 0 : stock <= safety ? 1 : 2;
 /* ₱610, ₱387.78, ₱54.40 — two decimals whenever there is a fractional part. */
 const peso = (n: number) =>
   "₱" + n.toLocaleString("en-PH", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
@@ -97,7 +107,7 @@ function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLE
   }, [open, close, ref]);
 }
 
-/* The "Manage ▾" button on each table row, same as Appointments. */
+/* The ⋮ menu button on each table row, same as Appointments. */
 function RowMenu({
   label, items,
 }: {
@@ -115,10 +125,9 @@ function RowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        className={`${ROW_BTN} gap-1.5`}
+        className={`flex h-9 w-9 items-center justify-center rounded-lg text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
       >
-        Manage
-        <ChevronDown size={15} aria-hidden="true" />
+        <MoreVertical size={18} aria-hidden="true" />
       </button>
       {open && (
         <div role="menu" className={MENU_PANEL}>
@@ -142,7 +151,6 @@ function RowMenu({
 /* ── Floating-label fields, same as Appointments ── */
 const FLOAT_BOX =
   "w-full rounded-[16px] border-[1.5px] border-[hsl(var(--input))] bg-[hsl(var(--card))] text-[16px] font-medium transition focus:border-[hsl(var(--primary))] focus:outline-none";
-const FLOAT_LABEL_UP = "pointer-events-none absolute left-4 top-2 text-[13px] font-medium leading-4 text-[hsl(var(--muted-foreground))]";
 
 function FloatInput({
   label, value, onChange, type = "text", className = "", ...rest
@@ -169,28 +177,6 @@ function FloatInput({
   );
 }
 
-function FloatSelect({
-  label, value, onChange, children, className = "",
-}: {
-  label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
-  children: React.ReactNode; className?: string;
-}) {
-  return (
-    <div className={`relative ${className}`}>
-      <select
-        value={value}
-        onChange={onChange}
-        aria-label={label}
-        className={`h-14 appearance-none ${FLOAT_BOX} pb-1 pl-4 pr-10 pt-6`}
-      >
-        {children}
-      </select>
-      <span className={FLOAT_LABEL_UP}>{label}</span>
-      <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-    </div>
-  );
-}
-
 /* Toolbar fields, same look as Appointments: white background, magnifier on the search. */
 function SearchField({
   value, onChange, placeholder, className = "",
@@ -205,7 +191,7 @@ function SearchField({
         placeholder={placeholder}
         aria-label={placeholder}
         autoComplete="off"
-        className="h-11 w-full rounded-xl border border-[hsl(var(--input))] bg-white pl-10 pr-3 text-[14px] font-medium placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))] transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)]"
+        className="h-10 w-full rounded-[10px] border border-[hsl(var(--input))] bg-white pl-10 pr-3 text-[14px] font-medium placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))] transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)]"
       />
     </div>
   );
@@ -223,11 +209,109 @@ function SelectField({
         value={value}
         onChange={onChange}
         aria-label={label}
-        className="h-11 w-full appearance-none rounded-xl border border-[hsl(var(--input))] bg-white pl-3.5 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)]"
+        className="h-10 w-full appearance-none rounded-[10px] border border-[hsl(var(--input))] bg-white pl-3.5 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)]"
       >
         {children}
       </select>
       <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+    </div>
+  );
+}
+
+/* ── Dialog pieces ──
+   White surface, hairline dividers, 40px controls: the same look as the screen behind them.
+   Fields have a label above them and groups have one note, not helper text on random fields. */
+const DLG = "!flex max-h-[94vh] w-full flex-col gap-0 overflow-hidden rounded-2xl border border-[hsl(var(--border))] bg-white p-0 shadow-[0_20px_50px_rgb(5_31_66/.25)] [&>button]:hidden";
+const DLG_BODY = "grid min-h-0 flex-1 gap-5 overflow-y-auto px-6 py-5";
+const DLG_FOOT = "flex shrink-0 justify-end gap-2 border-t border-[hsl(var(--border))] px-6 py-3.5";
+const FIELD_BOX = "h-10 w-full rounded-[10px] border bg-white px-3 text-[14px] font-medium placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))] transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)] disabled:opacity-50";
+const LINK_ACTION = `rounded text-[13px] font-semibold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`;
+const ROW_TEXT = `shrink-0 rounded-lg px-2 py-1.5 text-[13px] font-semibold transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
+
+function DialogHead({
+  title, description, showDescription, onClose, disabled,
+}: { title: string; description: string; showDescription?: boolean; onClose: () => void; disabled?: boolean }) {
+  return (
+    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[hsl(var(--border))] px-6 pb-4 pt-5">
+      <div className="min-w-0">
+        <DialogTitle asChild>
+          <DialogTitle className="text-[20px] font-bold leading-[26px] tracking-[-.01em]">{title}</DialogTitle>
+        </DialogTitle>
+        <DialogDescription className={showDescription ? "mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]" : "sr-only"}>
+          {description}
+        </DialogDescription>
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        disabled={disabled}
+        aria-label="Close"
+        className={`-mr-2 -mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50 ${FOCUS_RING}`}
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function FormGroup({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h3 className="mb-2.5 text-[12px] font-bold uppercase tracking-[.04em] text-[hsl(var(--muted-foreground))]">{title}</h3>
+      {children}
+      {note && <p className="mt-2 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{note}</p>}
+    </section>
+  );
+}
+
+function LabeledInput({
+  label, value, onChange, error, type = "text", className = "", ...rest
+}: {
+  label: string; value: string; onChange: (v: string) => void; error?: string; type?: string; className?: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
+  const id = useId();
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold">{label}</label>
+      <input
+        {...rest}
+        id={id}
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-err` : undefined}
+        className={`${FIELD_BOX} ${error ? "border-[hsl(var(--destructive))]" : "border-[hsl(var(--input))]"}`}
+      />
+      {error && <p id={`${id}-err`} role="alert" className="mt-1 text-[13px] leading-snug text-[hsl(var(--destructive))]">{error}</p>}
+    </div>
+  );
+}
+
+function LabeledSelect({
+  label, value, onChange, action, children,
+}: {
+  label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  action?: React.ReactNode; children: React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="min-w-0">
+      <div className="mb-1.5 flex items-baseline justify-between gap-3">
+        <label htmlFor={id} className="text-[13px] font-semibold">{label}</label>
+        {action}
+      </div>
+      <div className="relative">
+        <select
+          id={id}
+          value={value}
+          onChange={onChange}
+          className={`${FIELD_BOX} appearance-none border-[hsl(var(--input))] pr-9`}
+        >
+          {children}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+      </div>
     </div>
   );
 }
@@ -369,100 +453,73 @@ function ManageCategoriesDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="!flex max-h-[80vh] max-w-[460px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-4 pt-6">
-            <div>
-              <DialogTitle asChild>
-                <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Manage categories</h2>
-              </DialogTitle>
-              <DialogDescription asChild>
-                <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">
-                  {type === "product" ? "Pet Essentials" : "Supplies"}
-                </p>
-              </DialogDescription>
-            </div>
-            <button
-              onClick={close}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
-              Close
+        <DialogContent className={`${DLG} max-h-[80vh] max-w-[520px]`}>
+          <DialogHead
+            title="Manage categories"
+            description={type === "product" ? "Pet Essentials" : "Supplies"}
+            showDescription
+            onClose={close}
+          />
+          <div className="flex shrink-0 gap-2 border-b border-[hsl(var(--border))] px-6 py-4">
+            <input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+              placeholder="New category"
+              aria-label="New category"
+              autoComplete="off"
+              className={`${FIELD_BOX} min-w-0 flex-1 border-[hsl(var(--input))]`}
+            />
+            <button onClick={handleAdd} disabled={adding || !newName.trim()} className={`${BTN_SM_OUTLINE} shrink-0`}>
+              {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-            <div className="flex items-start gap-3">
-              <FloatInput
-                label="New category"
-                value={newName}
-                onChange={setNewName}
-                onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
-                autoComplete="off"
-                className="min-w-0 flex-1"
-              />
-              <button
-                onClick={handleAdd}
-                disabled={adding || !newName.trim()}
-                className="flex h-14 items-center justify-center rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none"
-              >
-                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
-              </button>
-            </div>
-            <div className="mt-4 overflow-hidden rounded-[24px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4">
-              {isLoading ? (
-                <div className="flex justify-center py-8">
-                  <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {isLoading ? (
+              <div className="flex justify-center py-10">
+                <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
+              </div>
+            ) : categories.length === 0 ? (
+              <p className="px-6 py-10 text-center text-[14px] text-[hsl(var(--muted-foreground))]">
+                No categories yet. Add the first one above.
+              </p>
+            ) : (
+              categories.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex min-h-[56px] items-center gap-2 border-b border-[hsl(var(--border)/.7)] px-6 py-2 hover:bg-[hsl(var(--muted)/.35)]"
+                >
+                  {editingId === c.id ? (
+                    <>
+                      <input
+                        value={editingName}
+                        onChange={(e) => setEditingName(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                        aria-label="Name"
+                        autoFocus
+                        className={`${FIELD_BOX} min-w-0 flex-1 border-[hsl(var(--input))]`}
+                      />
+                      <button onClick={saveEdit} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--primary))]`}>
+                        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
+                      </button>
+                      <button onClick={() => setEditingId(null)} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--muted-foreground))]`}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 break-words text-[14px] font-semibold leading-snug">{c.name}</span>
+                      <span className="shrink-0 text-[13px] text-[hsl(var(--muted-foreground))]">{countLabel(countFor(c.name))}</span>
+                      <button onClick={() => startEdit(c)} aria-label={`Rename ${c.name}`} className={ROW_TEXT}>Rename</button>
+                      <button onClick={() => setDeleteTarget(c)} aria-label={`Delete ${c.name}`} className={`${ROW_TEXT} text-[hsl(var(--destructive))]`}>Delete</button>
+                    </>
+                  )}
                 </div>
-              ) : categories.length === 0 ? (
-                <p className="py-8 text-center text-[15px] text-[hsl(var(--muted-foreground))]">
-                  No categories yet. Add the first one above.
-                </p>
-              ) : (
-                categories.map((c, i) => (
-                  <div
-                    key={c.id}
-                    className={`flex items-center gap-3 py-3 ${i < categories.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
-                  >
-                    {editingId === c.id ? (
-                      <>
-                        <FloatInput
-                          label="Name"
-                          value={editingName}
-                          onChange={setEditingName}
-                          onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
-                          autoFocus
-                          className="min-w-0 flex-1"
-                        />
-                        <button onClick={saveEdit} disabled={saving} className={TEXT_ACTION}>
-                          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
-                        </button>
-                        <button
-                          onClick={() => setEditingId(null)}
-                          disabled={saving}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--muted-foreground))] hover:underline"
-                        >
-                          Cancel
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">{c.name}</span>
-                        <span className="shrink-0 text-[14px] text-[hsl(var(--muted-foreground))]">
-                          {countLabel(countFor(c.name))}
-                        </span>
-                        <button onClick={() => startEdit(c)} aria-label={`Rename ${c.name}`} className={TEXT_ACTION}>
-                          Rename
-                        </button>
-                        <button onClick={() => setDeleteTarget(c)} aria-label={`Delete ${c.name}`} className={TEXT_DANGER}>
-                          Delete
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))
-              )}
-            </div>
+              ))
+            )}
           </div>
-          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button onClick={close} className={`${BTN_SOLID} w-full`}>Done</button>
+          <div className={DLG_FOOT}>
+            <button onClick={close} className={BTN_SM_SOLID}>Done</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -510,7 +567,7 @@ function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-[hsl(var(--muted)/.6)] p-1"
+      className="inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {options.map((o) => {
         const active = value === o.key;
@@ -521,7 +578,7 @@ function Segmented<T extends string>({
             type="button"
             onClick={() => onChange(o.key)}
             aria-pressed={active}
-            className={`flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+            className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
               active
                 ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
                 : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
@@ -529,13 +586,15 @@ function Segmented<T extends string>({
           >
             {o.label}
             {o.count !== undefined && (
-              <span className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold tabular-nums ${
+              <span className={`text-[13px] tabular-nums ${
                 active
-                  ? "bg-white/20"
+                  ? "font-medium opacity-80"
                   : attention
-                    ? "bg-[hsl(40_80%_88%)] text-[hsl(40_70%_26%)]"
-                    : "bg-[hsl(var(--border))]"
-              } ${o.count === 0 && !active ? "opacity-50" : ""}`}>
+                    ? "font-bold text-[hsl(40_70%_30%)]"
+                    : o.count === 0
+                      ? "font-medium opacity-40"
+                      : "font-medium opacity-60"
+              }`}>
                 {o.count}
               </span>
             )}
@@ -546,18 +605,22 @@ function Segmented<T extends string>({
   );
 }
 
+/* The tab bar, filters and table sit flush on one white page with hairline dividers, and
+   their text all starts at the same 24px (px-6) left edge. */
 /* One card that holds the status filter and the toolbar, like Appointments. */
-const FILTER_CARD = "space-y-3 rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] p-4 shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
+const FILTER_CARD = "-mx-5 space-y-3 border-b border-[hsl(var(--border))] bg-white px-6 py-3 sm:-mx-8 lg:-mx-10";
 
-/* The table card. No overflow clipping, so a row's Manage menu can open past the edge.
-   Padding (px-5), header size and row dividers match Appointments. */
-const TABLE_CARD = "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
-const TABLE_HEAD = "hidden gap-4 rounded-t-[15px] border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-5 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] xl:grid";
-const TABLE_FOOT = "px-5 py-3.5 text-[13px] text-[hsl(var(--muted-foreground))]";
-const ROW_BASE = "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 transition xl:items-center xl:gap-4";
+/* The table card. No overflow clipping, so a row's menu can open past the edge.
+   Padding (px-6), header size and row dividers match Appointments. */
+const TABLE_CARD = "-mx-5 rounded-none border-b border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10";
+const TABLE_HEAD = "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-white px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
+const TABLE_FOOT = "px-6 py-3.5 text-[13px] text-[hsl(var(--muted-foreground))]";
+const ROW_BASE = "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-6 py-3 transition lg:items-center lg:gap-4";
 
 /* Item name: up to two lines, full name on hover, so similar products
    ("Pedigree Dentastix L…" vs "…S…") can always be told apart. */
+/* Label shown only when the row is stacked (below lg), where there is no header row. */
+const STACK_LABEL = "mr-1.5 text-[13px] font-normal text-[hsl(var(--muted-foreground))] lg:hidden";
 const NAME_CLASS = "line-clamp-2 min-w-0 break-words text-[15px] font-semibold leading-snug";
 
 function Thumb({ src, contain, fallback }: { src?: string | null; contain?: boolean; fallback: React.ReactNode }) {
@@ -586,27 +649,25 @@ function PhotoPicker({
   size: number; contain?: boolean; fallback: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex items-center gap-3">
       <div
         style={{ width: size, height: size }}
-        className="flex shrink-0 items-center justify-center overflow-hidden rounded-[20px] border-[1.5px] border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.6)]"
+        className="flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--muted)/.6)]"
       >
         {preview
           ? <img src={preview} alt="" className={contain ? "h-full w-full object-contain p-1" : "h-full w-full object-cover"} />
           : fallback}
       </div>
-      <div className="min-w-0">
-        <input id={id} type="file" accept="image/*" onChange={onSelect} className="peer sr-only" />
-        <label
-          htmlFor={id}
-          className={`${BTN_OUTLINE} inline-flex cursor-pointer items-center peer-focus-visible:ring-2 peer-focus-visible:ring-[hsl(var(--accent))] peer-focus-visible:ring-offset-2`}
-        >
-          Choose photo
-        </label>
-        <p className="mt-2 truncate text-[14px] text-[hsl(var(--muted-foreground))]">
-          {fileName || (preview ? "Choose a new photo to replace this one." : "Optional. No file chosen.")}
-        </p>
-      </div>
+      <input id={id} type="file" accept="image/*" onChange={onSelect} className="peer sr-only" />
+      <label
+        htmlFor={id}
+        className={`${BTN_SM_OUTLINE} shrink-0 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-[hsl(var(--accent))] peer-focus-visible:ring-offset-2`}
+      >
+        Choose photo
+      </label>
+      <p className="min-w-0 truncate text-[13px] text-[hsl(var(--muted-foreground))]">
+        {fileName || (preview ? "Choose a new photo to replace this one." : "Optional")}
+      </p>
     </div>
   );
 }
@@ -640,18 +701,18 @@ function EmptyState({
 }
 
 /* Pet Essentials: a small Low / Out tag beside the number, nothing for healthy stock. */
-function productStockTag(stock: number) {
+function productStockTag(stock: number, safety: number) {
   if (stock === 0) return { label: "Out", pill: "bg-[hsl(15_72%_90%)] text-[hsl(15_60%_38%)]" };
-  if (stock <= LOW_STOCK_THRESHOLD) return { label: "Low", pill: "bg-[hsl(40_55%_88%)] text-[hsl(40_55%_30%)]" };
+  if (stock <= safety) return { label: "Low", pill: "bg-[hsl(40_55%_88%)] text-[hsl(40_55%_30%)]" };
   return null;
 }
 
 /* Supplies: the same filled status pill as Completed and Paid on Appointments and Billing. */
-function supplyStockStatus(stock: number) {
+function supplyStockStatus(stock: number, safety: number) {
   if (stock === 0) {
     return { label: "Out of stock", icon: X, pill: "bg-[hsl(12_70%_92%)] text-[hsl(12_58%_36%)]" };
   }
-  if (stock <= LOW_STOCK_THRESHOLD) {
+  if (stock <= safety) {
     return { label: "Low stock", icon: Clock3, pill: "bg-[hsl(40_70%_88%)] text-[hsl(40_70%_26%)]" };
   }
   return { label: "In stock", icon: Check, pill: "bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]" };
@@ -660,8 +721,8 @@ function supplyStockStatus(stock: number) {
 /* Stock report for the whole screen: Pet Essentials and Supplies together,
    as a printable PDF and a styled Excel file. Reads the same cached queries
    as the two tabs, so it never shows different numbers from the screen.
-   Renders ONE "Export" menu (Excel / PDF) like Appointments, so each tab can
-   place it beside its Add button. */
+   Renders ONE "Export" menu (Excel / PDF) like Appointments. It sits in the
+   tab bar at the top right and covers both tabs. */
 function InventoryExport() {
   const fullName = useAdminStore((s) => [s.title, s.fullName].filter(Boolean).join(" "));
   const { data: products = [], isLoading: productsLoading, isError: productsError } =
@@ -681,7 +742,7 @@ function InventoryExport() {
   const menuRef = useRef<HTMLDivElement>(null);
   useDismiss(menuOpen, () => setMenuOpen(false), menuRef);
 
-  const level = (stock: number) => (stock <= 0 ? 0 : stock <= LOW_STOCK_THRESHOLD ? 1 : 2);
+  const level = (item: { stock?: number | null }) => stockState(item.stock ?? 0, safetyOf(item));
   const LEVEL_LABEL = ["Out", "Low", "In stock"];
   const num = (n: number) =>
     Number(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -691,7 +752,7 @@ function InventoryExport() {
   /* Items that need attention come first, then alphabetical. */
   const prepare = () => {
     const order = (a: { name: string; stock: number }, b: { name: string; stock: number }) =>
-      level(a.stock ?? 0) - level(b.stock ?? 0) || a.name.localeCompare(b.name);
+      level(a) - level(b) || a.name.localeCompare(b.name);
     const prods = [...products].sort(order);
     const sups = [...supplies].sort(order);
     const sum = (rows: { stock: number }[]) => rows.reduce((t, r) => t + (r.stock ?? 0), 0);
@@ -699,11 +760,11 @@ function InventoryExport() {
     const missingCost = prods.filter((p) => (p.stock ?? 0) > 0 && !(p.cost_price > 0)).length;
     const all = [...prods, ...sups];
     const out = all.filter((i) => (i.stock ?? 0) <= 0).length;
-    const low = all.filter((i) => level(i.stock ?? 0) === 1).length;
+    const low = all.filter((i) => level(i) === 1).length;
     const reorder = [...all]
-      .filter((i) => level(i.stock ?? 0) < 2)
+      .filter((i) => level(i) < 2)
       .sort(order)
-      .map((i) => ((i.stock ?? 0) <= 0 ? `${i.name} (out of stock)` : `${i.name} (${i.stock} left)`));
+      .map((i) => ((i.stock ?? 0) <= 0 ? `${i.name} (out of stock)` : `${i.name} (${i.stock} left, safety stock ${safetyOf(i)})`));
     return {
       prods, sups, prodUnits: sum(prods), supUnits: sum(sups),
       costValue, missingCost, out, low, reorder,
@@ -760,7 +821,7 @@ function InventoryExport() {
       const figures: [string, string, string, RGB][] = [
         ["ITEMS TRACKED", String(d.prods.length + d.sups.length), `${d.prods.length} essentials - ${d.sups.length} supplies`, INK],
         ["STOCK VALUE", d.costValue > 0 ? phpMoney(d.costValue) : "Not entered", "Pet Essentials, at cost price", INK],
-        ["LOW STOCK", String(d.low), `${LOW_STOCK_THRESHOLD} units or fewer`, [107, 71, 16]],
+        ["LOW STOCK", String(d.low), "At or below safety stock", [107, 71, 16]],
         ["OUT OF STOCK", String(d.out), "Needs reordering", [138, 36, 36]],
       ];
       doc.setDrawColor(...TEAL); doc.setLineWidth(0.8); doc.line(M, y0, W - M, y0);
@@ -833,42 +894,42 @@ function InventoryExport() {
 
       // Pet Essentials
       label("Pet Essentials - retail stock");
-      const pLevels = d.prods.map((p) => level(p.stock ?? 0));
+      const pLevels = d.prods.map((p) => level(p));
       autoTable(doc, {
         ...base,
         startY: y,
-        head: [["PRODUCT", "CATEGORY", "QTY", "COST (PHP)", "PRICE (PHP)", "VALUE (PHP)", "STATUS"]],
+        head: [["PRODUCT", "CATEGORY", "QTY", "SAFETY", "COST (PHP)", "PRICE (PHP)", "VALUE (PHP)", "STATUS"]],
         body: d.prods.length > 0
           ? [...d.prods.map((p) => [
-              p.name, p.category, String(p.stock ?? 0),
+              p.name, p.category, String(p.stock ?? 0), String(safetyOf(p)),
               p.cost_price > 0 ? num(p.cost_price) : "-",
               num(p.price),
               p.cost_price > 0 ? num((p.stock ?? 0) * p.cost_price) : "-",
-              LEVEL_LABEL[level(p.stock ?? 0)],
+              LEVEL_LABEL[level(p)],
             ]),
-            ["Total", "", String(d.prodUnits), "", "", d.costValue > 0 ? num(d.costValue) : "-", ""]]
-          : [["No products yet", "", "", "", "", "", ""]],
+            ["Total", "", String(d.prodUnits), "", "", "", d.costValue > 0 ? num(d.costValue) : "-", ""]]
+          : [["No products yet", "", "", "", "", "", "", ""]],
         columnStyles: {
-          1: { cellWidth: 30 }, 2: { cellWidth: 12, halign: "right" }, 3: { cellWidth: 22, halign: "right" },
-          4: { cellWidth: 22, halign: "right" }, 5: { cellWidth: 26, halign: "right" }, 6: { cellWidth: 18 },
+          1: { cellWidth: 28 }, 2: { cellWidth: 12, halign: "right" }, 3: { cellWidth: 14, halign: "right" },
+          4: { cellWidth: 20, halign: "right" }, 5: { cellWidth: 20, halign: "right" }, 6: { cellWidth: 24, halign: "right" }, 7: { cellWidth: 18 },
         },
-        didParseCell: parse(d.prods.length > 0, [2, 3, 4, 5], 6, pLevels),
+        didParseCell: parse(d.prods.length > 0, [2, 3, 4, 5, 6], 7, pLevels),
       });
       after();
 
       // Supplies
       label("Supplies - clinic-use stock");
-      const sLevels = d.sups.map((i) => level(i.stock ?? 0));
+      const sLevels = d.sups.map((i) => level(i));
       autoTable(doc, {
         ...base,
         startY: y,
-        head: [["ITEM", "CATEGORY", "QTY", "STATUS"]],
+        head: [["ITEM", "CATEGORY", "QTY", "SAFETY", "STATUS"]],
         body: d.sups.length > 0
-          ? [...d.sups.map((i) => [i.name, i.category, String(i.stock ?? 0), LEVEL_LABEL[level(i.stock ?? 0)]]),
-             ["Total", "", String(d.supUnits), ""]]
-          : [["No supplies yet", "", "", ""]],
-        columnStyles: { 1: { cellWidth: 55 }, 2: { cellWidth: 20, halign: "right" }, 3: { cellWidth: 28 } },
-        didParseCell: parse(d.sups.length > 0, [2], 3, sLevels),
+          ? [...d.sups.map((i) => [i.name, i.category, String(i.stock ?? 0), String(safetyOf(i)), LEVEL_LABEL[level(i)]]),
+             ["Total", "", String(d.supUnits), "", ""]]
+          : [["No supplies yet", "", "", "", ""]],
+        columnStyles: { 1: { cellWidth: 55 }, 2: { cellWidth: 20, halign: "right" }, 3: { cellWidth: 20, halign: "right" }, 4: { cellWidth: 28 } },
+        didParseCell: parse(d.sups.length > 0, [2, 3], 4, sLevels),
       });
       const endY = (doc as any).lastAutoTable.finalY;
 
@@ -955,7 +1016,7 @@ function InventoryExport() {
         ["Stock value at cost (Pet Essentials)", d.costValue > 0 ? Number(d.costValue.toFixed(2)) : "Not entered"],
         ["Supplies tracked", d.sups.length],
         ["Supplies units in stock", d.supUnits],
-        [`Low stock items (${LOW_STOCK_THRESHOLD} units or fewer)`, d.low],
+        ["Low stock items (at or below safety stock)", d.low],
         ["Out of stock items", d.out],
         ...(d.missingCost > 0
           ? [[], ["Note", `${d.missingCost} product(s) in stock have no cost price, so stock value is understated.`]]
@@ -973,42 +1034,42 @@ function InventoryExport() {
       // Pet Essentials
       const hasProducts = d.prods.length > 0;
       const productRows: (string | number)[][] = [
-        ["Product", "Category", "Qty", "Cost", "Price", "Stock value (cost)", "Status", "Shown in app"],
+        ["Product", "Category", "Qty", "Safety stock", "Cost", "Price", "Stock value (cost)", "Status", "Shown in app"],
         ...(hasProducts
           ? [
               ...d.prods.map((p) => [
-                p.name, p.category, p.stock ?? 0,
+                p.name, p.category, p.stock ?? 0, safetyOf(p),
                 p.cost_price > 0 ? Number(p.cost_price.toFixed(2)) : "Not entered",
                 Number(Number(p.price).toFixed(2)),
                 p.cost_price > 0 ? Number(((p.stock ?? 0) * p.cost_price).toFixed(2)) : "-",
-                LEVEL_LABEL[level(p.stock ?? 0)],
+                LEVEL_LABEL[level(p)],
                 p.is_available ? "Yes" : "No",
               ]),
-              ["TOTAL", "", d.prodUnits, "", "", d.costValue > 0 ? Number(d.costValue.toFixed(2)) : "-", "", ""],
+              ["TOTAL", "", d.prodUnits, "", "", "", d.costValue > 0 ? Number(d.costValue.toFixed(2)) : "-", "", ""],
             ]
-          : [["No products yet", "", "", "", "", "", "", ""]]),
+          : [["No products yet", "", "", "", "", "", "", "", ""]]),
       ];
       const productSheet = XLSX.utils.aoa_to_sheet(productRows);
-      productSheet["!cols"] = [{ wch: 30 }, { wch: 26 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 12 }, { wch: 14 }];
-      for (let r = 1; r < productRows.length; r++) [3, 4, 5].forEach((c) => setFmt(productSheet, r, c, MONEY));
-      styleTable(productSheet, 0, productRows.length - 1, 8, [2, 3, 4, 5], hasProducts);
+      productSheet["!cols"] = [{ wch: 30 }, { wch: 26 }, { wch: 8 }, { wch: 13 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 12 }, { wch: 14 }];
+      for (let r = 1; r < productRows.length; r++) [4, 5, 6].forEach((c) => setFmt(productSheet, r, c, MONEY));
+      styleTable(productSheet, 0, productRows.length - 1, 9, [2, 3, 4, 5, 6], hasProducts);
       freezeTop(productSheet);
       XLSX.utils.book_append_sheet(book, productSheet, "Pet Essentials");
 
       // Supplies
       const hasSupplies = d.sups.length > 0;
       const supplyRows: (string | number)[][] = [
-        ["Item", "Category", "Qty", "Status"],
+        ["Item", "Category", "Qty", "Safety stock", "Status"],
         ...(hasSupplies
           ? [
-              ...d.sups.map((i) => [i.name, i.category, i.stock ?? 0, LEVEL_LABEL[level(i.stock ?? 0)]]),
-              ["TOTAL", "", d.supUnits, ""],
+              ...d.sups.map((i) => [i.name, i.category, i.stock ?? 0, safetyOf(i), LEVEL_LABEL[level(i)]]),
+              ["TOTAL", "", d.supUnits, "", ""],
             ]
-          : [["No supplies yet", "", "", ""]]),
+          : [["No supplies yet", "", "", "", ""]]),
       ];
       const supplySheet = XLSX.utils.aoa_to_sheet(supplyRows);
-      supplySheet["!cols"] = [{ wch: 32 }, { wch: 26 }, { wch: 8 }, { wch: 14 }];
-      styleTable(supplySheet, 0, supplyRows.length - 1, 4, [2], hasSupplies);
+      supplySheet["!cols"] = [{ wch: 32 }, { wch: 26 }, { wch: 8 }, { wch: 13 }, { wch: 14 }];
+      styleTable(supplySheet, 0, supplyRows.length - 1, 5, [2, 3], hasSupplies);
       freezeTop(supplySheet);
       XLSX.utils.book_append_sheet(book, supplySheet, "Supplies");
 
@@ -1089,6 +1150,10 @@ function useStoredFilter(key: string): [string, (v: string) => void] {
 type FocusRequest = { id: string; key: number } | null;
 
 type InventoryTab = "essentials" | "supplies";
+const TAB_PATH: Record<InventoryTab, string> = {
+  essentials: "/inventory/pet-essentials",
+  supplies: "/inventory/supplies",
+};
 
 export default function Inventory() {
   /* A notification card can open this screen on a specific tab and item
@@ -1097,16 +1162,25 @@ export default function Inventory() {
   const location = useLocation();
   const navigate = useNavigate();
   const hint = location.state as { tab?: InventoryTab; itemId?: string } | null;
-  const [tab, setTab] = useState<InventoryTab>(
-    hint?.tab === "supplies" ? "supplies" : "essentials"
-  );
+  /* The tab is part of the URL: /inventory/pet-essentials and
+     /inventory/supplies are the two sidebar entries. */
+  const tab: InventoryTab = location.pathname.endsWith("/supplies") ? "supplies" : "essentials";
   const [focus, setFocus] = useState<FocusRequest>(null);
   useEffect(() => {
-    if (!hint) return;
-    if (hint.tab) setTab(hint.tab === "supplies" ? "supplies" : "essentials");
-    setFocus(hint.itemId ? { id: hint.itemId, key: Date.now() } : null);
-    navigate(location.pathname, { replace: true, state: null });
-  }, [hint, location.pathname, navigate]);
+    const isBare = location.pathname === "/inventory";
+    if (!hint && !isBare) return;
+    const target = TAB_PATH[hint?.tab ?? tab];
+    if (target !== location.pathname) {
+      /* Move to the right tab first. Carry the hint along so the item can
+         be highlighted once the page is on that tab. */
+      navigate(target, { replace: true, state: hint });
+      return;
+    }
+    if (hint) {
+      setFocus(hint.itemId ? { id: hint.itemId, key: Date.now() } : null);
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [hint, location.pathname, navigate, tab]);
 
   /* The subtitle under the page title, like the date on Dashboard and
      Appointments. Same cached lists the tabs use, so no extra requests. */
@@ -1119,17 +1193,6 @@ export default function Inventory() {
 
   return (
     <AdminLayout title="Inventory" subtitle={subtitle}>
-      <div className={`${PAGE_WRAP} pt-1`}>
-        <Segmented<InventoryTab>
-          label="Inventory sections"
-          value={tab}
-          onChange={(t) => { setTab(t); setFocus(null); }}
-          options={[
-            { key: "essentials", label: "Pet Essentials" },
-            { key: "supplies", label: "Supplies" },
-          ]}
-        />
-      </div>
       {tab === "essentials" ? <PetEssentialsTab focus={focus} /> : <SuppliesTab focus={focus} />}
     </AdminLayout>
   );
@@ -1138,10 +1201,9 @@ export default function Inventory() {
 /* ══════════════════ Pet Essentials tab ══════════════════ */
 type EssentialsFilter = "all" | "listed" | "hidden" | "low" | "out";
 
-/* Product, Category, Price, Stock, Shown in app, Actions. The name column takes
-   the spare width and its text wraps to two lines; the Action column is wide
-   enough for "Record sale" + "Manage" even at larger browser zoom. */
-const ESSENTIALS_COLS = "xl:grid-cols-[minmax(0,2.4fr)_minmax(150px,1fr)_80px_80px_128px_224px]";
+/* Product (category under the name), Price, Stock, Safety stock, Shown in app,
+   Actions. The name column takes the spare width and wraps to two lines. */
+const ESSENTIALS_COLS = "lg:grid-cols-[minmax(0,1fr)_72px_80px_88px_124px_164px]";
 
 function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
   const queryClient = useQueryClient();
@@ -1179,6 +1241,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [stock, setStock] = useState("");
   const [costPrice, setCostPrice] = useState("");
+  const [safetyStock, setSafetyStock] = useState(String(DEFAULT_SAFETY_STOCK));
   /* Price = Cost ÷ (1 − Margin), recomputed live; price stays editable. */
   const [targetMargin, setTargetMargin] = useState("");
   const [showRecordSale, setShowRecordSale] = useState(false);
@@ -1214,7 +1277,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
     setPrice((cost / (1 - margin / 100)).toFixed(2));
   };
 
-  const isLow = (p: Product) => (p.stock ?? 0) > 0 && (p.stock ?? 0) <= LOW_STOCK_THRESHOLD;
+  const isLow = (p: Product) => (p.stock ?? 0) > 0 && (p.stock ?? 0) <= safetyOf(p);
   const isOut = (p: Product) => (p.stock ?? 0) === 0;
 
   /* Filter counts follow the search and category. */
@@ -1241,6 +1304,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
   const resetFilters = () => { setSearch(""); setCategoryFilter("all"); setStatusFilter("all"); };
   const resetForm = () => {
     setName(""); setCategory(""); setPrice(""); setStock(""); setCostPrice("");
+    setSafetyStock(String(DEFAULT_SAFETY_STOCK));
     setTargetMargin("");
     setImageFile(null); setImagePreview(null);
   };
@@ -1252,6 +1316,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
     setPrice(String(p.price));
     setStock(String(p.stock ?? 0));
     setCostPrice(String(p.cost_price ?? 0));
+    setSafetyStock(String(safetyOf(p)));
     const cost = Number(p.cost_price ?? 0);
     const currentPrice = Number(p.price ?? 0);
     setTargetMargin(cost > 0 && currentPrice > 0 ? String(Math.round(((currentPrice - cost) / currentPrice) * 1000) / 10) : "");
@@ -1281,7 +1346,8 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
   const priceOk = parseFloat(price) > 0;
   const costOk = costPrice === "" || parseFloat(costPrice) >= 0;
   const stockOk = stock === "" || isWholeNumber(stock);
-  const canSave = !!name.trim() && !!category && priceOk && costOk && stockOk;
+  const safetyOk = isWholeNumber(safetyStock);
+  const canSave = !!name.trim() && !!category && priceOk && costOk && stockOk && safetyOk;
 
   const handleSave = async () => {
     const cleanName = name.trim();
@@ -1292,6 +1358,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
     if (!priceOk) { toast.error("Set a selling price above ₱0."); return; }
     if (!costOk) { toast.error("Cost can't be negative."); return; }
     if (!stockOk) { toast.error("Stock must be a whole number, 0 or more."); return; }
+    if (!safetyOk) { toast.error("Safety stock must be a whole number, 0 or more."); return; }
     setLoading(true);
     try {
       let imageUrl = editProduct?.image_url || null;
@@ -1302,6 +1369,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
         price: parseFloat(price),
         cost_price: parseFloat(costPrice) || 0,
         stock: stock === "" ? 0 : parseInt(stock, 10),
+        safety_stock: parseInt(safetyStock, 10),
         // The description is no longer edited here. An existing product keeps
         // the one it has, so saving never wipes it.
         description: editProduct?.description ?? null,
@@ -1365,10 +1433,11 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
 
   return (
     <>
-      <div className={`${PAGE_WRAP} min-h-full space-y-4 bg-[hsl(var(--background))] pb-8 pt-3`}>
+      <div className={`${PAGE_WRAP} min-h-full bg-white pb-8`}>
 
         {/* ── One filter card: status pills, then the toolbar (same as Appointments) ── */}
         <div className={FILTER_CARD}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented<EssentialsFilter>
             label="Show products"
             value={statusFilter}
@@ -1381,6 +1450,8 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
               { key: "out", label: "Out of stock", count: counts.out, warn: true },
             ]}
           />
+          <InventoryExport />
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <SearchField placeholder="Search products by name" value={search} onChange={setSearch} className="min-w-[200px] flex-1 basis-[200px]" />
             <SelectField
@@ -1399,7 +1470,6 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
               <Settings2 size={16} aria-hidden="true" />
               Categories
             </button>
-            <InventoryExport />
             <button
               onClick={openAdd}
               className={`${BTN_SM_SOLID} shrink-0`}
@@ -1414,10 +1484,10 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
         <div className={TABLE_CARD}>
           <div className={`${TABLE_HEAD} ${ESSENTIALS_COLS}`}>
             <span>Product</span>
-            <span>Category</span>
             <span className="text-right">Price</span>
             <span className="text-right">Stock</span>
-            <span className="xl:pl-4">Shown in app</span>
+            <span className="text-right">Safety stock</span>
+            <span className="lg:pl-4">Shown in app</span>
             <span className="text-right">Action</span>
           </div>
           {isLoading ? (
@@ -1436,7 +1506,8 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
             <>
               {filtered.map((p) => {
                 const stockCount = p.stock ?? 0;
-                const tag = productStockTag(stockCount);
+                const safety = safetyOf(p);
+                const tag = productStockTag(stockCount, safety);
                 const isOutOfStock = stockCount === 0;
                 return (
                   <div
@@ -1448,15 +1519,16 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
                       <Thumb src={p.image_url} fallback={<Package className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
-                      <span title={p.name} className={NAME_CLASS}>{p.name}</span>
+                      <div className="min-w-0">
+                        <span title={p.name} className={NAME_CLASS}>{p.name}</span>
+                        <span className="block truncate text-[13px] text-[hsl(var(--muted-foreground))]" title={p.category}>{p.category}</span>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <span className="inline-block max-w-full break-words rounded-2xl bg-[hsl(var(--muted))] px-2.5 py-1 text-[13px] font-medium leading-tight" title={p.category}>
-                        {p.category}
-                      </span>
-                    </div>
-                    <p className="text-[15px] font-semibold tabular-nums xl:text-right">{peso(p.price)}</p>
-                    <p className="text-[15px] font-medium tabular-nums xl:text-right">
+                    <p className="text-[15px] font-semibold tabular-nums lg:text-right">
+                      <span className={STACK_LABEL}>Price</span>{peso(p.price)}
+                    </p>
+                    <p className="text-[15px] font-medium tabular-nums lg:text-right">
+                      <span className={STACK_LABEL}>Stock</span>
                       {tag && (
                         <span className={`mr-2 inline-block rounded-md px-2 py-0.5 align-[1px] text-xs font-bold ${tag.pill}`}>
                           {tag.label}
@@ -1464,7 +1536,10 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
                       )}
                       {stockCount}
                     </p>
-                    <div className="xl:pl-4">
+                    <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
+                      <span className={STACK_LABEL}>Safety stock</span>{safety}
+                    </p>
+                    <div className="lg:pl-4">
                       <button
                         onClick={() => handleToggleAvailability(p)}
                         disabled={isOutOfStock && !p.is_available}
@@ -1488,7 +1563,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
                         </span>
                       </button>
                     </div>
-                    <div className="flex items-center justify-start gap-2 xl:justify-end">
+                    <div className="flex items-center justify-start gap-2 lg:justify-end">
                       <button
                         onClick={() => { setSaleProduct(p); setSaleQuantity("1"); setShowRecordSale(true); }}
                         disabled={isOutOfStock}
@@ -1515,79 +1590,74 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
         </div>
       </div>
 
-      {/* Add / Edit product: landscape, so it fits without scrolling */}
+      {/* Add / Edit product */}
       <Dialog open={showAdd} onOpenChange={(open) => { if (!open && !loading) closeDialog(); }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[760px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-3 pt-6">
-            <DialogTitle asChild>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">
-                {editProduct ? "Edit product" : "Add product"}
-              </h2>
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {editProduct ? "Change this product's details, price and stock." : "Enter the details, price and stock for a new product."}
-            </DialogDescription>
-            <button
-              onClick={closeDialog}
-              disabled={loading}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
-              Close
-            </button>
-          </div>
-          <div className="grid min-h-0 flex-1 gap-x-4 gap-y-3.5 overflow-y-auto px-6 pb-4 pt-2 sm:grid-cols-2">
-            <FloatInput label="Product name" value={name} onChange={setName} autoComplete="off" />
-            <div>
-              <FloatSelect label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="" />
-                {category && !categories.some((c) => c.name === category) && <option value={category}>{category}</option>}
-                {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </FloatSelect>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[14px] text-[hsl(var(--muted-foreground))]">Category not listed?</p>
-                <button type="button" onClick={() => setShowManageCategories(true)} className={TEXT_ACTION}>Manage</button>
+        <DialogContent className={`${DLG} max-w-[640px]`}>
+          <DialogHead
+            title={editProduct ? "Edit product" : "Add product"}
+            description={editProduct ? "Change this product's details, price and stock." : "Enter the details, price and stock for a new product."}
+            onClose={closeDialog}
+            disabled={loading}
+          />
+          <div className={DLG_BODY}>
+            <FormGroup title="Details">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput label="Product name" value={name} onChange={setName} autoComplete="off" />
+                <LabeledSelect
+                  label="Category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
+                >
+                  <option value="">Select a category</option>
+                  {category && !categories.some((c) => c.name === category) && <option value={category}>{category}</option>}
+                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </LabeledSelect>
               </div>
-            </div>
-            <div>
-              <FloatInput
-                label="Cost per unit (₱)" type="number" min="0" step="0.01" value={costPrice}
-                onChange={(v) => { setCostPrice(v); applyMargin(v, targetMargin); }}
-              />
-              {!costOk ? (
-                <p role="alert" className={FIELD_ERROR}>Cost can&apos;t be negative.</p>
-              ) : (
-                <p className="mt-1.5 px-1 text-[14px] leading-snug text-[hsl(var(--muted-foreground))]">What it costs you. Used for profit in Reports.</p>
-              )}
-            </div>
-            <div>
-              <FloatInput
-                label="Target margin (%)" type="number" min="0" max="99" value={targetMargin}
-                onChange={(v) => { setTargetMargin(v); applyMargin(costPrice, v); }}
-              />
-              <p className="mt-1.5 px-1 text-[14px] leading-snug text-[hsl(var(--muted-foreground))]">Selling price fills in automatically.</p>
-            </div>
-            <div>
-              <FloatInput label="Selling price (₱)" type="number" min="0" step="0.01" value={price} onChange={setPrice} />
-              {price !== "" && !priceOk && <p role="alert" className={FIELD_ERROR}>Needs an amount above ₱0.</p>}
-            </div>
-            <div>
-              <FloatInput label="Stock quantity" type="number" min="0" step="1" inputMode="numeric" value={stock} onChange={setStock} />
-              {!stockOk && <p role="alert" className={FIELD_ERROR}>Use a whole number, 0 or more.</p>}
-            </div>
-            <div className="sm:col-span-2">
+            </FormGroup>
+            <FormGroup title="Pricing" note="Cost is used for profit in Reports. Selling price fills in from cost and margin, and you can still edit it.">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <LabeledInput
+                  label="Cost per unit (₱)" type="number" min="0" step="0.01" value={costPrice}
+                  onChange={(v) => { setCostPrice(v); applyMargin(v, targetMargin); }}
+                  error={!costOk ? "Cost can't be negative." : undefined}
+                />
+                <LabeledInput
+                  label="Target margin (%)" type="number" min="0" max="99" value={targetMargin}
+                  onChange={(v) => { setTargetMargin(v); applyMargin(costPrice, v); }}
+                />
+                <LabeledInput
+                  label="Selling price (₱)" type="number" min="0" step="0.01" value={price} onChange={setPrice}
+                  error={price !== "" && !priceOk ? "Needs an amount above ₱0." : undefined}
+                />
+              </div>
+            </FormGroup>
+            <FormGroup title="Stock" note="Shows as Running low when stock reaches the safety stock level.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput
+                  label="Stock quantity" type="number" min="0" step="1" inputMode="numeric" value={stock} onChange={setStock}
+                  error={!stockOk ? "Use a whole number, 0 or more." : undefined}
+                />
+                <LabeledInput
+                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={safetyStock} onChange={setSafetyStock}
+                  error={!safetyOk ? "Use a whole number, 0 or more." : undefined}
+                />
+              </div>
+            </FormGroup>
+            <FormGroup title="Photo">
               <PhotoPicker
                 id="product-photo"
                 preview={imagePreview}
                 fileName={imageFile?.name}
                 onSelect={handleImageSelect}
-                size={64}
-                fallback={<Package className="h-6 w-6 text-[hsl(var(--muted-foreground))]" />}
+                size={56}
+                fallback={<Package className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
               />
-            </div>
+            </FormGroup>
           </div>
-          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button onClick={closeDialog} disabled={loading} className={BTN_OUTLINE}>Cancel</button>
-            <button onClick={handleSave} disabled={loading || !canSave} className={BTN_SOLID}>
+          <div className={DLG_FOOT}>
+            <button onClick={closeDialog} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
+            <button onClick={handleSave} disabled={loading || !canSave} className={BTN_SM_SOLID}>
               {loading
                 ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
                 : editProduct ? "Save changes" : "Add product"}
@@ -1601,7 +1671,7 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
         <DialogContent className="max-w-[440px] grid-cols-[minmax(0,1fr)] gap-0 rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-7 [&>button]:hidden">
           <div className="mb-5 flex items-start justify-between gap-3">
             <DialogTitle asChild>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Record a sale</h2>
+              <DialogTitle className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Record a sale</DialogTitle>
             </DialogTitle>
             <DialogDescription className="sr-only">
               Enter how many units were sold. Stock drops by that amount.
@@ -1692,9 +1762,9 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
 /* ══════════════════ Supplies tab ══════════════════ */
 type SuppliesFilter = "all" | "ok" | "low" | "out";
 
-/* Supply, Category, Units on hand, Status, Actions. The name column takes the
-   spare width and wraps to two lines instead of cutting the name off. */
-const SUPPLIES_COLS = "xl:grid-cols-[minmax(0,2fr)_minmax(150px,1fr)_170px_150px_120px]";
+/* Supply (category under the name), Units on hand, Safety stock, Status, Actions.
+   The name column takes the spare width and wraps to two lines. */
+const SUPPLIES_COLS = "lg:grid-cols-[minmax(0,1fr)_170px_96px_150px_48px]";
 
 function SuppliesTab({ focus }: { focus: FocusRequest }) {
   const queryClient = useQueryClient();
@@ -1723,12 +1793,14 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
   const [newName, setNewName] = useState("");
   const [newCategory, setNewCategory] = useState("");
   const [newStock, setNewStock] = useState("");
+  const [newSafety, setNewSafety] = useState(String(DEFAULT_SAFETY_STOCK));
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
   const [newImagePreview, setNewImagePreview] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<InventoryItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
   const [editStock, setEditStock] = useState("");
+  const [editSafety, setEditSafety] = useState("");
   const [editImageFile, setEditImageFile] = useState<File | null>(null);
   const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
   const [cropTarget, setCropTarget] = useState<{ file: File; which: "new" | "edit" } | null>(null);
@@ -1802,7 +1874,7 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
   const kind = (i: InventoryItem): Exclude<SuppliesFilter, "all"> => {
     const s = i.stock || 0;
-    return s === 0 ? "out" : s <= LOW_STOCK_THRESHOLD ? "low" : "ok";
+    return s === 0 ? "out" : s <= safetyOf(i) ? "low" : "ok";
   };
 
   /* Filter counts follow the search and category. */
@@ -1845,12 +1917,14 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
   const resetAddForm = () => {
     setNewName(""); setNewCategory(""); setNewStock("");
+    setNewSafety(String(DEFAULT_SAFETY_STOCK));
     setNewImageFile(null); setNewImagePreview(null);
   };
 
   /* Stock must be a whole number, 0 or more. Typing it is required. */
   const newStockOk = isWholeNumber(newStock);
-  const canAdd = !!newName.trim() && !!newCategory && newStockOk;
+  const newSafetyOk = isWholeNumber(newSafety);
+  const canAdd = !!newName.trim() && !!newCategory && newStockOk && newSafetyOk;
   const handleAdd = async () => {
     const cleanName = newName.trim();
     if (!cleanName || !newCategory || newStock === "") {
@@ -1858,16 +1932,19 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
       return;
     }
     if (!newStockOk) { toast.error("Stock must be a whole number, 0 or more."); return; }
+    if (!newSafetyOk) { toast.error("Safety stock must be a whole number, 0 or more."); return; }
     setLoading(true);
     try {
       let imageKey = "";
       if (newImageFile) imageKey = await uploadProductImage(newImageFile);
-      await addInventoryItem({
+      const input = {
         name: cleanName,
         category: newCategory,
         stock: parseInt(newStock, 10),
+        safety_stock: parseInt(newSafety, 10),
         image_key: imageKey,
-      });
+      };
+      await addInventoryItem(input);
       toast.success("Supply added to inventory.");
       queryClient.invalidateQueries({ queryKey: ["inventory"] });
       setShowAdd(false);
@@ -1881,12 +1958,14 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
     setEditCategory(item.category);
     // Start from what the row shows, including a +/- change still waiting to save.
     setEditStock(String(displayStock(item)));
+    setEditSafety(String(safetyOf(item)));
     setEditImageFile(null);
     setEditImagePreview(null);
   };
 
   const editStockOk = isWholeNumber(editStock);
-  const canEdit = !!editName.trim() && !!editCategory && editStockOk;
+  const editSafetyOk = isWholeNumber(editSafety);
+  const canEdit = !!editName.trim() && !!editCategory && editStockOk && editSafetyOk;
   const handleEdit = async () => {
     const cleanName = editName.trim();
     if (!editItem || !cleanName || !editCategory || editStock === "") {
@@ -1894,6 +1973,7 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
       return;
     }
     if (!editStockOk) { toast.error("Stock must be a whole number, 0 or more."); return; }
+    if (!editSafetyOk) { toast.error("Safety stock must be a whole number, 0 or more."); return; }
     setLoading(true);
     try {
       let imageKey = editItem.image_key;
@@ -1903,12 +1983,14 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
       clearTimeout(timers.current[editItem.id]);
       delete timers.current[editItem.id];
       delete queued.current[editItem.id];
-      await updateInventoryItem(editItem.id, {
+      const changes = {
         name: cleanName,
         category: editCategory,
         stock: parseInt(editStock, 10),
+        safety_stock: parseInt(editSafety, 10),
         image_key: imageKey,
-      }, currentUserId);
+      };
+      await updateInventoryItem(editItem.id, changes, currentUserId);
       const savedId = editItem.id;
       setPending((p) => {
         const { [savedId]: _drop, ...rest } = p;
@@ -1936,10 +2018,11 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
   return (
     <>
-      <div className={`${PAGE_WRAP} min-h-full space-y-4 bg-[hsl(var(--background))] pb-8 pt-3`}>
+      <div className={`${PAGE_WRAP} min-h-full bg-white pb-8`}>
 
         {/* ── One filter card: status pills, then the toolbar (same as Appointments) ── */}
         <div className={FILTER_CARD}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented<SuppliesFilter>
             label="Show supplies"
             value={statusFilter}
@@ -1951,6 +2034,8 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
               { key: "out", label: "Out of stock", count: counts.out, warn: true },
             ]}
           />
+          <InventoryExport />
+          </div>
           <div className="flex flex-wrap items-center gap-3">
             <SearchField placeholder="Search supplies by name" value={search} onChange={setSearch} className="min-w-[200px] flex-1 basis-[200px]" />
             <SelectField
@@ -1969,7 +2054,6 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
               <Settings2 size={16} aria-hidden="true" />
               Categories
             </button>
-            <InventoryExport />
             <button
               onClick={() => setShowAdd(true)}
               className={`${BTN_SM_SOLID} shrink-0`}
@@ -1984,9 +2068,9 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
         <div className={TABLE_CARD}>
           <div className={`${TABLE_HEAD} ${SUPPLIES_COLS}`}>
             <span>Supply</span>
-            <span>Category</span>
             <span>Units on hand</span>
-            <span>Status</span>
+            <span className="text-right">Safety stock</span>
+            <span className="lg:pl-4">Status</span>
             <span className="text-right">Action</span>
           </div>
           {isLoading ? (
@@ -2006,7 +2090,8 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
               {filtered.map((item) => {
                 const img = getProductImage(item.image_key);
                 const stock = displayStock(item);
-                const status = supplyStockStatus(stock);
+                const safety = safetyOf(item);
+                const status = supplyStockStatus(stock, safety);
                 const StatusIcon = status.icon;
                 const isSyncing = pending[item.id] !== undefined;
                 return (
@@ -2019,12 +2104,10 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
                   >
                     <div className="flex min-w-0 items-center gap-3.5">
                       <Thumb src={img} contain fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
-                      <span title={item.name} className={NAME_CLASS}>{item.name}</span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="inline-block max-w-full break-words rounded-2xl bg-[hsl(var(--muted))] px-2.5 py-1 text-[13px] font-medium leading-tight" title={item.category}>
-                        {item.category}
-                      </span>
+                      <div className="min-w-0">
+                        <span title={item.name} className={NAME_CLASS}>{item.name}</span>
+                        <span className="block truncate text-[13px] text-[hsl(var(--muted-foreground))]" title={item.category}>{item.category}</span>
+                      </div>
                     </div>
                     <div className="inline-flex items-center gap-2" role="group" aria-label={`Units of ${item.name}`}>
                       <button
@@ -2045,13 +2128,16 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
                       </button>
                       {isSyncing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[hsl(var(--muted-foreground))]" />}
                     </div>
-                    <div>
+                    <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
+                      <span className={STACK_LABEL}>Safety stock</span>{safety}
+                    </p>
+                    <div className="lg:pl-4">
                       <span className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold ${status.pill}`}>
                         <StatusIcon size={14} strokeWidth={2.6} aria-hidden="true" />
                         {status.label}
                       </span>
                     </div>
-                    <div className="flex items-center justify-start xl:justify-end">
+                    <div className="flex items-center justify-start lg:justify-end">
                       <RowMenu
                         label={`Manage ${item.name}`}
                         items={[
@@ -2073,49 +2159,55 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
       {/* Add supply */}
       <Dialog open={showAdd} onOpenChange={(open) => { if (!open && !loading) { setShowAdd(false); resetAddForm(); } }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[480px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-3 pt-6">
-            <DialogTitle asChild>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Add supply</h2>
-            </DialogTitle>
-            <DialogDescription className="sr-only">Enter the name, category and starting stock for a new supply.</DialogDescription>
-            <button
-              onClick={() => { setShowAdd(false); resetAddForm(); }}
-              disabled={loading}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
-              Close
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 pb-4 pt-2">
-            <FloatInput label="Supply name" value={newName} onChange={setNewName} autoComplete="off" />
-            <div>
-              <FloatSelect label="Category" value={newCategory} onChange={(e) => setNewCategory(e.target.value)}>
-                <option value="" />
-                {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </FloatSelect>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[14px] text-[hsl(var(--muted-foreground))]">Category not listed?</p>
-                <button type="button" onClick={() => setShowManageCategories(true)} className={TEXT_ACTION}>Manage</button>
+        <DialogContent className={`${DLG} max-w-[640px]`}>
+          <DialogHead
+            title="Add supply"
+            description="Enter the name, category and starting stock for a new supply."
+            onClose={() => { setShowAdd(false); resetAddForm(); }}
+            disabled={loading}
+          />
+          <div className={DLG_BODY}>
+            <FormGroup title="Details">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput label="Supply name" value={newName} onChange={setNewName} autoComplete="off" />
+                <LabeledSelect
+                  label="Category"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
+                >
+                  <option value="">Select a category</option>
+                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </LabeledSelect>
               </div>
-            </div>
-            <div>
-              <FloatInput label="Starting stock" type="number" min="0" step="1" inputMode="numeric" value={newStock} onChange={setNewStock} />
-              {newStock !== "" && !newStockOk && <p role="alert" className={FIELD_ERROR}>Use a whole number, 0 or more.</p>}
-            </div>
-            <PhotoPicker
-              id="supply-photo-new"
-              preview={newImagePreview}
-              fileName={newImageFile?.name}
-              onSelect={(e) => handleImageSelect(e, "new")}
-              size={104}
-              contain
-              fallback={<Box className="h-8 w-8 text-[hsl(var(--muted-foreground))]" />}
-            />
+            </FormGroup>
+            <FormGroup title="Stock" note="Shows as Running low when units reach the safety stock level.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput
+                  label="Starting stock" type="number" min="0" step="1" inputMode="numeric" value={newStock} onChange={setNewStock}
+                  error={newStock !== "" && !newStockOk ? "Use a whole number, 0 or more." : undefined}
+                />
+                <LabeledInput
+                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={newSafety} onChange={setNewSafety}
+                  error={!newSafetyOk ? "Use a whole number, 0 or more." : undefined}
+                />
+              </div>
+            </FormGroup>
+            <FormGroup title="Photo">
+              <PhotoPicker
+                id="supply-photo-new"
+                preview={newImagePreview}
+                fileName={newImageFile?.name}
+                onSelect={(e) => handleImageSelect(e, "new")}
+                size={56}
+                contain
+                fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
+              />
+            </FormGroup>
           </div>
-          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button onClick={() => { setShowAdd(false); resetAddForm(); }} disabled={loading} className={BTN_OUTLINE}>Cancel</button>
-            <button onClick={handleAdd} disabled={loading || !canAdd} className={BTN_SOLID}>
+          <div className={DLG_FOOT}>
+            <button onClick={() => { setShowAdd(false); resetAddForm(); }} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
+            <button onClick={handleAdd} disabled={loading || !canAdd} className={BTN_SM_SOLID}>
               {loading ? <><Loader2 size={15} className="animate-spin" /> Adding…</> : "Add supply"}
             </button>
           </div>
@@ -2124,50 +2216,56 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
       {/* Edit supply: same form as Add */}
       <Dialog open={!!editItem} onOpenChange={(open) => { if (!open && !loading) setEditItem(null); }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[480px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-3 pt-6">
-            <DialogTitle asChild>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Edit supply</h2>
-            </DialogTitle>
-            <DialogDescription className="sr-only">Change this supply's name, category and units on hand.</DialogDescription>
-            <button
-              onClick={() => setEditItem(null)}
-              disabled={loading}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
-              Close
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-6 pb-4 pt-2">
-            <FloatInput label="Supply name" value={editName} onChange={setEditName} autoComplete="off" />
-            <div>
-              <FloatSelect label="Category" value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
-                <option value="" />
-                {editCategory && !categories.some((c) => c.name === editCategory) && <option value={editCategory}>{editCategory}</option>}
-                {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </FloatSelect>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[14px] text-[hsl(var(--muted-foreground))]">Category not listed?</p>
-                <button type="button" onClick={() => setShowManageCategories(true)} className={TEXT_ACTION}>Manage</button>
+        <DialogContent className={`${DLG} max-w-[640px]`}>
+          <DialogHead
+            title="Edit supply"
+            description="Change this supply's name, category and units on hand."
+            onClose={() => setEditItem(null)}
+            disabled={loading}
+          />
+          <div className={DLG_BODY}>
+            <FormGroup title="Details">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput label="Supply name" value={editName} onChange={setEditName} autoComplete="off" />
+                <LabeledSelect
+                  label="Category"
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
+                >
+                  <option value="">Select a category</option>
+                  {editCategory && !categories.some((c) => c.name === editCategory) && <option value={editCategory}>{editCategory}</option>}
+                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </LabeledSelect>
               </div>
-            </div>
-            <div>
-              <FloatInput label="Units on hand" type="number" min="0" step="1" inputMode="numeric" value={editStock} onChange={setEditStock} />
-              {editStock !== "" && !editStockOk && <p role="alert" className={FIELD_ERROR}>Use a whole number, 0 or more.</p>}
-            </div>
-            <PhotoPicker
-              id="supply-photo-edit"
-              preview={editPreview}
-              fileName={editImageFile?.name}
-              onSelect={(e) => handleImageSelect(e, "edit")}
-              size={104}
-              contain
-              fallback={<Box className="h-8 w-8 text-[hsl(var(--muted-foreground))]" />}
-            />
+            </FormGroup>
+            <FormGroup title="Stock" note="Shows as Running low when units reach the safety stock level.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <LabeledInput
+                  label="Units on hand" type="number" min="0" step="1" inputMode="numeric" value={editStock} onChange={setEditStock}
+                  error={editStock !== "" && !editStockOk ? "Use a whole number, 0 or more." : undefined}
+                />
+                <LabeledInput
+                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={editSafety} onChange={setEditSafety}
+                  error={!editSafetyOk ? "Use a whole number, 0 or more." : undefined}
+                />
+              </div>
+            </FormGroup>
+            <FormGroup title="Photo">
+              <PhotoPicker
+                id="supply-photo-edit"
+                preview={editPreview}
+                fileName={editImageFile?.name}
+                onSelect={(e) => handleImageSelect(e, "edit")}
+                size={56}
+                contain
+                fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
+              />
+            </FormGroup>
           </div>
-          <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button onClick={() => setEditItem(null)} disabled={loading} className={BTN_OUTLINE}>Cancel</button>
-            <button onClick={handleEdit} disabled={loading || !canEdit} className={BTN_SOLID}>
+          <div className={DLG_FOOT}>
+            <button onClick={() => setEditItem(null)} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
+            <button onClick={handleEdit} disabled={loading || !canEdit} className={BTN_SM_SOLID}>
               {loading ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : "Save changes"}
             </button>
           </div>

@@ -402,19 +402,19 @@ async function fetchExportData(startDate: string, endDate: string, detail = fals
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-/* Same look as the Dashboard, Appointments and Inventory screens: 1px panels
-   with a soft shadow, small sentence-case table headings, and a 44px toolbar row. */
-const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
-const CARD =
-  "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
+/* Full-bleed layout: no side margins and no max width. Every panel is a
+   flat, full-width band separated by 1px lines (no floating rounded cards),
+   with small sentence-case headings and a 40px toolbar row. */
+const PAGE_WRAP = "w-full";
+const CARD = "border-b border-[hsl(var(--border))] bg-white";
 /* Segmented tabs, same as the Appointments status tabs. */
 const SEG_TRACK =
-  "inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-[hsl(var(--muted)/.6)] p-1";
+  "flex h-10 max-w-full items-end gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const segTab = (active: boolean) =>
-  `flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+  `-mb-px flex h-10 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-0.5 text-[14px] transition ${FOCUS_RING} ${
     active
-      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-      : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+      ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
+      : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
   }`;
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
@@ -459,7 +459,7 @@ function ExportMenu({
         title="Download this report"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border-[1.5px] border-[hsl(var(--primary))] bg-transparent px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+        className={`inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
       >
         {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
         Export
@@ -551,7 +551,7 @@ function RangePicker({
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
         aria-label="Date range"
-        className={`relative flex h-11 min-w-[225px] items-center rounded-xl border border-[hsl(var(--input))] bg-white pl-3 pr-9 text-left text-[14px] font-semibold transition hover:border-[hsl(var(--accent))] ${FOCUS_RING}`}
+        className={`relative flex h-10 min-w-[225px] items-center rounded-[10px] border border-[hsl(var(--input))] bg-white pl-3 pr-9 text-left text-[14px] font-semibold transition hover:border-[hsl(var(--accent))] ${FOCUS_RING}`}
       >
         {label}
         <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
@@ -579,11 +579,11 @@ function RangePicker({
               ))}
             </div>
             <div className="mt-3 flex items-center justify-between rounded-[20px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-2 py-2">
-              <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className={`flex h-10 w-10 items-center justify-center rounded-full text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}>
+              <button type="button" onClick={() => shift(-1)} aria-label="Previous month" className={`flex h-10 w-10 items-center justify-center rounded-[10px] text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}>
                 <ChevronLeft size={22} />
               </button>
               <p className="text-[16px] font-bold">{monthName}</p>
-              <button type="button" onClick={() => shift(1)} aria-label="Next month" className={`flex h-10 w-10 items-center justify-center rounded-full text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}>
+              <button type="button" onClick={() => shift(1)} aria-label="Next month" className={`flex h-10 w-10 items-center justify-center rounded-[10px] text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}>
                 <ChevronRight size={22} />
               </button>
             </div>
@@ -631,9 +631,10 @@ function RangePicker({
   );
 }
 
-/* Same stat card as the Dashboard and Billing. `warn` turns the number and
-   caption amber (cost prices missing, so the figure isn't a true profit yet).
-   `delta` is the change line against the previous period. */
+/* One cell of the summary strip. `warn` turns the number and caption amber
+   (cost prices missing, so the figure isn't a true profit yet). `delta` is
+   the change line against the previous period. The strip supplies the
+   hairline dividers between cells. */
 function StatCard({
   label, value, caption, warn, delta,
 }: {
@@ -645,10 +646,10 @@ function StatCard({
       : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]";
   const arrow = delta?.dir === "up" ? "▲" : delta?.dir === "down" ? "▼" : "";
   return (
-    <div className={`block px-[18px] py-4 text-left ${CARD}`}>
-      <span className="block text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">{label}</span>
+    <div className="block min-w-0 bg-white px-5 py-5 text-left sm:px-6">
+      <span className="block break-words text-[13px] font-semibold leading-snug text-[hsl(var(--muted-foreground))]">{label}</span>
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className={`block min-w-0 truncate text-[30px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
+        <span className={`block min-w-0 break-words text-[28px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
           warn ? "text-[hsl(40_55%_30%)]" : "text-[hsl(var(--foreground))]"
         }`}>
           {value}
@@ -664,7 +665,7 @@ function StatCard({
           </span>
         )}
       </div>
-      <span className={`mt-0.5 block text-[12.5px] ${
+      <span className={`mt-0.5 block break-words text-[12.5px] leading-snug ${
         warn ? "text-[hsl(40_55%_30%)]" : "text-[hsl(var(--muted-foreground))]"
       }`}>
         {caption || "\u00A0"}
@@ -1224,10 +1225,11 @@ export default function Reports() {
   return (
     <AdminLayout title="Reports" subtitle={subtitle}>
       <div className={PAGE_WRAP}>
-        {/* ── Four figures. Services and Pet Essentials are kept apart, and
-            Total income adds them, so no card reads as the whole clinic when
-            it isn't. Matches the PDF and Excel Summary. ── */}
-        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        {/* ── Four figures in one strip. Services and Pet Essentials are kept
+            apart, and Total income adds them, so no cell reads as the whole
+            clinic when it isn't. Matches the PDF and Excel Summary. The 1px
+            gap on the border-coloured background draws the dividers. ── */}
+        <div className="grid gap-px border-b border-[hsl(var(--border))] bg-[hsl(var(--border))] sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label="Total income"
             value={cardsLoading ? "—" : peso(totalIncomeNow)}
@@ -1261,9 +1263,13 @@ export default function Reports() {
           />
         </div>
 
-        {/* ── Period and Export, in one card like Appointments ── */}
-        <div className={`${CARD} space-y-3 p-4`}>
-          <div className="flex flex-wrap items-center gap-3">
+        {/* ── Date range, period tabs and Export, in one full-width row ── */}
+        <div className={`${CARD} space-y-2 px-5 py-3 sm:px-6`}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            {/* The dates behind the chosen tab, first in the row, before Today. */}
+            <span className="shrink-0 whitespace-nowrap text-[15px] font-bold text-[hsl(var(--foreground))]">
+              {subtitle}
+            </span>
             <div
               role="group"
               aria-label="Report period"
@@ -1303,21 +1309,18 @@ export default function Reports() {
             </div>
           </div>
 
-          {/* The exact dates behind the chosen tab, what they are compared with,
-              and whether the period is still open. The exports use these same
-              dates, and their file names include them. */}
+          {/* How long the period is, what it is compared with, and whether it
+              is still open. The exports use the same dates, and their file
+              names include them. */}
           <p className="text-[13px] leading-relaxed text-[hsl(var(--muted-foreground))]" aria-live="polite">
-            <span className="font-semibold text-[hsl(var(--foreground))]">
-              {fmtDisplay(startDate)} – {fmtDisplay(endDate)}
-            </span>
-            {" · "}{dayCount} day{dayCount === 1 ? "" : "s"}
+            {dayCount} day{dayCount === 1 ? "" : "s"}
             {stillOpen && " · includes today, so it isn't final yet"}
             {canCompare && <>{" · compared with "}{fmtDisplay(prevStart)} – {fmtDisplay(prevEnd)}</>}
           </p>
         </div>
 
         {headlineError && (
-          <div className="flex items-start gap-3 rounded-2xl border border-[hsl(15_72%_75%)] bg-[hsl(15_72%_95%)] px-4 py-3.5">
+          <div className="flex items-start gap-3 border-b border-[hsl(15_72%_75%)] bg-[hsl(15_72%_95%)] px-5 py-3.5 sm:px-6">
             <CreditCard size={16} className="mt-0.5 shrink-0 text-[hsl(15_60%_38%)]" />
             <p className="text-xs leading-relaxed text-[hsl(15_60%_30%)]">
               Couldn&apos;t load revenue and sales figures for this period — the dashes above mean the
@@ -1327,11 +1330,12 @@ export default function Reports() {
           </div>
         )}
 
-        {/* items-start: each card is only as tall as its own content, so the
-            Most purchased card no longer stretches into a block of empty space. */}
-        <div className="grid items-start gap-4 xl:grid-cols-2">
+        {/* Two columns from 1024px up: Revenue by service on the left, Most
+            purchased and Revenue by category stacked on the right. No gap and
+            no items-start, so the columns stretch and the divider lines up. */}
+        <div className="grid lg:grid-cols-2">
           {/* ── Revenue by service: what the clinic's work earned ── */}
-          <section className={`flex flex-col ${CARD} p-5 sm:p-6`}>
+          <section className={`flex flex-col ${CARD} px-5 py-5 sm:px-6 lg:row-span-2 lg:border-r`}>
             <CardHeader title="Revenue by service" subtitle="Which services bring in the most" />
             {serviceError ? (
               <CardError what="service revenue" />
@@ -1350,7 +1354,7 @@ export default function Reports() {
                     return (
                       <li key={r.name} className="border-t border-[hsl(var(--border)/.7)] py-3">
                         <div className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[14px] font-bold" title={r.name}>{r.name}</span>
+                            <span className="min-w-0 line-clamp-2 break-words text-[14px] font-bold leading-snug" title={r.name}>{r.name}</span>
                           <span className="shrink-0 text-[14px] font-bold tabular-nums">{peso(r.revenue)}</span>
                         </div>
                         <div className="mt-2 h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]">
@@ -1395,8 +1399,8 @@ export default function Reports() {
             )}
           </section>
 
-          {/* ── Most purchased: spans both rows next to the two left cards ── */}
-          <section className={`xl:row-span-2 ${CARD} p-5 sm:p-6`}>
+          {/* ── Most purchased: top of the right column ── */}
+          <section className={`${CARD} px-5 py-5 sm:px-6`}>
             <CardHeader title="Most purchased" subtitle="What to keep on the shelf, by units sold" />
             {topError ? (
               <CardError what="the most purchased products" />
@@ -1424,7 +1428,7 @@ export default function Reports() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-baseline justify-between gap-3">
-                            <p className="truncate text-[14px] font-bold" title={p.name}>{p.name}</p>
+                            <p className="line-clamp-2 break-words text-[14px] font-bold leading-snug" title={p.name}>{p.name}</p>
                             <span className="shrink-0 text-sm font-bold tabular-nums">
                               {p.units}
                               <span className="ml-1 text-xs font-normal text-[hsl(var(--muted-foreground))]">
@@ -1441,7 +1445,7 @@ export default function Reports() {
                               }}
                             />
                           </div>
-                          <p className="flex items-center gap-2 text-[12.5px] tabular-nums text-[hsl(var(--muted-foreground))]">
+                          <p className="flex flex-wrap items-center gap-2 break-words text-[12.5px] leading-snug tabular-nums text-[hsl(var(--muted-foreground))]">
                             <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} aria-hidden="true" />
                             {p.category ? `${p.category} · ` : ""}{p.sales} sale{p.sales === 1 ? "" : "s"} · {peso(p.revenue)}
                           </p>
@@ -1478,7 +1482,7 @@ export default function Reports() {
           </section>
 
           {/* ── Revenue by category: product sales only ── */}
-          <section className={`flex flex-col ${CARD} p-5 sm:p-6`}>
+          <section className={`flex flex-col ${CARD} px-5 py-5 sm:px-6`}>
             <CardHeader title="Revenue by category" subtitle="Pet Essentials sales, by category" />
             {categoryError ? (
               <CardError what="category sales" />

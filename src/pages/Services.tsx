@@ -67,21 +67,21 @@ function tierRangeProblem(tiers: TierInput[]): string | null {
 }
 
 /* ── Page layout, same as the other redesigned screens ── */
-const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
+const PAGE_WRAP = "w-full px-0 pb-8";
 const CARD =
-  "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
+  "bg-[hsl(var(--card))] border-b border-[hsl(var(--border))]";
 /* PANEL clips its rows to the rounded corners; CARD does not. */
 const PANEL = `overflow-hidden ${CARD}`;
 const TABLE_HEAD =
   "hidden gap-4 border-y border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
 const SEG_TRACK =
-  "inline-flex max-w-full gap-0.5 overflow-x-auto rounded-xl border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] p-1";
+  "flex max-w-full gap-6 overflow-x-auto border-b border-[hsl(var(--border))] px-5";
 const segTab = (active: boolean) =>
-  `flex h-9 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+  `-mb-px flex h-12 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-1 text-[14px] transition ${FOCUS_RING} ${
     active
-      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-      : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+      ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
+      : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
   }`;
 /* Toolbar buttons: 44px high, 10px radius. */
 const CTL_BASE =
@@ -681,7 +681,7 @@ export default function Services() {
       <div className={PAGE_WRAP}>
 
         {/* ── Toolbar: pricing tabs, search, category, actions ── */}
-        <div className={`${CARD} flex flex-col gap-3 p-4`}>
+        <div className={`${CARD} flex flex-col pb-4`}>
           <div role="group" aria-label="Pricing type" className={SEG_TRACK}>
             {TABS.map((t) => {
               const active = pricingFilter === t.key;
@@ -708,7 +708,7 @@ export default function Services() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 px-5 pt-4">
             <SearchField
               label="Search services"
               value={search}

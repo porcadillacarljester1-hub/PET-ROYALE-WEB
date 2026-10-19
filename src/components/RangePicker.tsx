@@ -58,7 +58,7 @@ function safeDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptio
    restarts the range there), a range is at most about 12 months, and days
    after today are unavailable. Quick picks sit on top. */
 export function RangePicker({
-  from, to, onChange, open, onOpenChange, allowFuture = false,
+  from, to, onChange, open, onOpenChange, allowFuture = false, compact = false,
 }: {
   from: string; to: string; onChange: (from: string, to: string) => void;
   open: boolean; onOpenChange: (o: boolean) => void;
@@ -66,6 +66,7 @@ export function RangePicker({
      default. The Appointments screen is a schedule: it passes true, and days
      up to a year ahead can be picked. */
   allowFuture?: boolean;
+  compact?: boolean;
 }) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -118,16 +119,27 @@ export function RangePicker({
   const label = `${safeDate(from, { month: "short", day: "numeric" })} – ${safeDate(to, { month: "short", day: "numeric", year: "numeric" })}`;
 
   return (
-    <div className="relative shrink-0">
+    <div className="relative min-w-0 shrink-0">
       <button
         type="button"
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
-        className={`relative h-14 min-w-[225px] ${FLOAT_BOX} px-4 pb-1 pt-6 text-left ${FOCUS_RING}`}
+        className={compact
+          ? `flex h-10 min-w-[176px] items-center gap-2 rounded-xl border border-[hsl(var(--input))] bg-white px-3 text-left text-[13px] font-semibold text-[hsl(var(--foreground))] transition hover:border-[hsl(var(--primary))] ${FOCUS_RING}`
+          : `relative h-14 min-w-[225px] ${FLOAT_BOX} px-4 pb-1 pt-6 text-left ${FOCUS_RING}`}
       >
-        {label}
-        <span className={FLOAT_LABEL_UP}>Date range</span>
-        <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+        {compact ? (
+          <>
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-[hsl(var(--muted-foreground))]" />
+          </>
+        ) : (
+          <>
+            {label}
+            <span className={FLOAT_LABEL_UP}>Date range</span>
+            <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+          </>
+        )}
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>

@@ -1,8 +1,8 @@
-import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from "react";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Settings, Menu, X, Power,
-  ChevronUp, KeyRound, User,
+    ChevronUp, ChevronDown, KeyRound, User,
   LayoutDashboard, CalendarDays, PawPrint, Receipt, Scissors, Package, BarChart3, Users,
   type LucideIcon,
 } from "lucide-react";
@@ -81,19 +81,11 @@ const THEME_CSS = `
 
       .workspace-shell {
         min-height: 100dvh;
-        background:
-          radial-gradient(circle at 72% -10%, hsl(var(--secondary) / .34), transparent 28rem),
-          radial-gradient(circle at -10% 80%, hsl(var(--accent) / .08), transparent 24rem),
-          hsl(var(--background));
+        background: hsl(0 0% 100%);
       }
 
       .workspace-grid {
-        background-image:
-          linear-gradient(hsl(var(--border) / .23) 1px, transparent 1px),
-          linear-gradient(90deg, hsl(var(--border) / .2) 1px, transparent 1px);
-        background-size: 32px 32px;
-        mask-image: linear-gradient(to bottom, black, transparent 66%);
-        -webkit-mask-image: linear-gradient(to bottom, black, transparent 66%);
+        display: none;
       }
 
       /* 88% opaque on purpose: cards sit on the textured page background.
@@ -115,12 +107,12 @@ const THEME_CSS = `
         box-shadow: 0 18px 40px -30px hsl(220 45% 12% / .55);
       }
 
-      .workspace-scroll { scrollbar-gutter: stable; }
-      .workspace-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
-      .workspace-scroll::-webkit-scrollbar-thumb {
-        background: hsl(var(--primary) / .22);
-        border-radius: 999px;
+      .workspace-scroll {
+        scroll-behavior: smooth;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
       }
+      .workspace-scroll::-webkit-scrollbar { display: none; }
 
       /* The sidebar's own list scrolls without a visible track. */
       .sidebar-scroll { scrollbar-width: none; -ms-overflow-style: none; }
@@ -236,7 +228,7 @@ export function BrandMark({ light = false }: { light?: boolean }) {
       viewBox="0 0 1300 230"
       role="img"
       aria-label="Pet Royale'"
-      className={`h-9 w-auto shrink-0 ${
+      className={`h-auto w-full max-w-[160px] shrink-0 ${
         light ? "text-[hsl(var(--accent))]" : "text-[hsl(var(--primary))]"
       }`}
     >
@@ -245,32 +237,76 @@ export function BrandMark({ light = false }: { light?: boolean }) {
   );
 }
 
+/* Just the "P" of the wordmark, shown when the sidebar is collapsed. */
+function BrandInitial() {
+  return (
+    <svg
+      viewBox="6 4 226 222"
+      role="img"
+      aria-label="Pet Royale"
+      className="mx-auto hidden h-8 w-auto text-[hsl(var(--accent))] lg:block"
+    >
+      <path fill="currentColor" fillRule="evenodd" d={WORDMARK_PATH} />
+    </svg>
+  );
+}
+
+interface NavChild {
+  to: string;
+  label: string;
+  /* Match this path exactly, so /clients (Pets) is not also lit up on
+     /clients/owners. */
+  end?: boolean;
+  adminOnly?: boolean;
+}
+
 interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
   group: 0 | 1 | 2;
-  adminOnly?: boolean;
+  end?: boolean;
+  /* An entry with children is a dropdown. Its own `to` is only a key. */
+  children?: NavChild[];
 }
 
 const NAV: NavItem[] = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, group: 0 },
+  { to: "/dashboard", label: "Overview", icon: LayoutDashboard, group: 0 },
   { to: "/appointments", label: "Appointments", icon: CalendarDays, group: 0 },
-  { to: "/clients", label: "Patients", icon: PawPrint, group: 0 },
+  {
+    to: "/clients", label: "Patients", icon: PawPrint, group: 0,
+    children: [
+      { to: "/clients/owners", label: "Owners" },
+      { to: "/clients", label: "Pets", end: true },
+      { to: "/clients/records", label: "Medical Records" },
+    ],
+  },
   { to: "/billing", label: "Billing", icon: Receipt, group: 1 },
   { to: "/services", label: "Services", icon: Scissors, group: 1 },
-  { to: "/inventory", label: "Inventory", icon: Package, group: 1 },
+  {
+    to: "/inventory", label: "Inventory", icon: Package, group: 1,
+    children: [
+      { to: "/inventory/pet-essentials", label: "Pet Essentials", end: true },
+      { to: "/inventory/supplies", label: "Supplies" },
+    ],
+  },
   { to: "/reports", label: "Reports", icon: BarChart3, group: 2 },
-  { to: "/staff", label: "Staff Management", icon: Users, group: 2, adminOnly: true },
+  {
+    to: "/staff", label: "Staff", icon: Users, group: 2,
+    children: [
+      { to: "/staff", label: "Staff Accounts", end: true, adminOnly: true },
+      { to: "/staff/attendance", label: "Attendance" },
+    ],
+  },
   { to: "/settings", label: "Settings", icon: Settings, group: 2 },
 ];
 const GROUP_LABELS = ["Clinic", "Operations", "Management"];
 
-function NavBadge({ count }: { count: number }) {
+function NavBadge({ count, compact }: { count: number; compact?: boolean }) {
   if (count <= 0) return null;
   return (
     <span
-      className="ml-auto inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-[hsl(var(--accent))] px-1.5 text-[11px] font-bold leading-none text-[hsl(var(--accent-foreground))]"
+      className={`ml-auto inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-[hsl(var(--accent))] px-1.5 text-[11px] font-bold leading-none text-[hsl(var(--accent-foreground))] ${compact ? "lg:absolute lg:right-1 lg:top-0.5 lg:ml-0 lg:h-4 lg:min-w-4 lg:px-1 lg:text-[10px]" : ""}`}
       aria-label={`${count} completed visit${count === 1 ? "" : "s"} not billed`}
     >
       {count > 99 ? "99+" : count}
@@ -284,21 +320,38 @@ function initials(name?: string | null) {
 }
 
 export default function AdminLayout({
-  children, title, subtitle, eyebrow, actions, adminOnly = false,
+  children, title, subtitle, eyebrow, actions,
 }: {
   children: ReactNode;
   title?: string;
   subtitle?: string;
   eyebrow?: string;
   actions?: ReactNode;
-  adminOnly?: boolean;
 }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  /* Which dropdowns the person opened or closed by hand. Until they do, a
+     dropdown is open when one of its pages is the current page. */
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const childActive = (c: NavChild) =>
+    c.end ? pathname === c.to : pathname === c.to || pathname.startsWith(`${c.to}/`);
   const [profileOpen, setProfileOpen] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const [sidebarFocused, setSidebarFocused] = useState(false);
+  const collapsed = !sidebarHovered && !sidebarFocused;
+  const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
+  /* Name tooltip beside an icon. It is drawn outside the scrolling list so
+     the list cannot clip it. Only on desktop, only when collapsed. */
+  const showTip = (e: SyntheticEvent<HTMLElement>, label: string) => {
+    if (!collapsed || !window.matchMedia("(min-width: 1024px)").matches) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ label, top: r.top + r.height / 2 });
+  };
 
   const role = useAdminStore((s) => s.role);
   const notBilled = useNotBilledCount();
@@ -310,15 +363,19 @@ export default function AdminLayout({
   const avatarUrl = useAdminStore((s) => s.avatarUrl);
   const displayName = fullName ? (staffTitle ? `${staffTitle} ${fullName}` : fullName) : null;
 
-  const items = NAV.filter((i) => !i.adminOnly || role === "admin");
-  const groups = [0, 1, 2]
-    .map((g) => ({ label: GROUP_LABELS[g], items: items.filter((i) => i.group === g) }))
-    .filter((g) => g.items.length > 0);
-  const blocked = adminOnly && role !== "admin";
+  /* A regular staff member can only open Attendance, so for them that
+     entry is a plain link instead of a dropdown with one item. */
+  const navItems: NavItem[] = NAV.map((item) => {
+    if (!item.children) return item;
+    const kids = item.children.filter((c) => !c.adminOnly || role === "admin");
+    return kids.length === 1
+      ? { ...item, to: kids[0].to, label: kids[0].label, end: kids[0].end, children: undefined }
+      : { ...item, children: kids };
+  });
 
-  useEffect(() => {
-    if (blocked) navigate("/dashboard", { replace: true });
-  }, [blocked, navigate]);
+  const groups = [0, 1, 2]
+    .map((g) => ({ label: GROUP_LABELS[g], items: navItems.filter((i) => i.group === g) }))
+    .filter((g) => g.items.length > 0);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -338,8 +395,6 @@ export default function AdminLayout({
 
   const handleLogout = () => { logout(); navigate("/login", { replace: true }); };
 
-  if (blocked) return null;
-
   return (
     <>
       <ThemeStyles />
@@ -354,118 +409,133 @@ export default function AdminLayout({
         )}
         <aside
           aria-label="Main navigation"
-          className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col gap-4 bg-[hsl(var(--primary))] px-3.5 py-4 text-[hsl(var(--primary-foreground))] transition-transform duration-200 lg:static lg:z-auto lg:w-[248px] lg:shrink-0 lg:translate-x-0 ${
+          onMouseEnter={() => setSidebarHovered(true)}
+          onMouseLeave={() => { setSidebarHovered(false); setTip(null); }}
+          onFocusCapture={() => setSidebarFocused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSidebarFocused(false);
+          }}
+          className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col gap-4 border-r border-[hsl(var(--primary-foreground)/.16)] bg-[hsl(var(--primary))] px-3.5 py-4 text-[hsl(var(--primary-foreground))] transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:transition-[width] ${collapsed ? "lg:w-[64px]" : "lg:w-[208px]"} ${
             mobileNavOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
-          <div className="flex items-start justify-between gap-2 px-2.5">
-            <div className="min-w-0">
-              <BrandMark light />
-              <p className="mt-1.5 text-[11px] font-semibold tracking-[.02em] text-[hsl(var(--primary-foreground)/.55)]">
-                CLINIC AND VETERINARY SERVICES
-              </p>
+          <div className="flex items-start justify-between gap-2 px-2">
+            <div className="min-w-0 lg:flex-1">
+              <div className={collapsed ? "lg:hidden" : ""}>
+                <BrandMark light />
+                <p className="mt-1 text-[10px] font-semibold tracking-[.02em] text-[hsl(var(--primary-foreground)/.82)]">
+                  CLINIC AND VETERINARY SERVICES
+                </p>
+              </div>
+              {collapsed && <BrandInitial />}
             </div>
             <button
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[hsl(var(--primary-foreground)/.8)] transition hover:bg-[hsl(var(--primary-foreground)/.1)] lg:hidden"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[hsl(var(--primary-foreground))] transition hover:bg-[hsl(var(--primary-foreground)/.1)] lg:hidden"
             >
               <X size={19} />
             </button>
           </div>
 
           <nav className="sidebar-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-24px),transparent)]">
-            {groups.map((group) => (
+            {groups.map((group, gi) => (
               <div key={group.label}>
-                <p className="px-3 pb-1.5 pt-3 text-[12px] font-semibold [@media(min-height:760px)]:pt-4 text-[hsl(var(--primary-foreground)/.5)]">
+                {collapsed && gi > 0 && (
+                  <div className="mx-3 my-2.5 hidden h-px bg-[hsl(var(--primary-foreground)/.14)] lg:block" />
+                )}
+                <p className="hidden">
                   {group.label}
                 </p>
                 <div className="flex flex-col gap-0.5">
-                  {group.items.map(({ to, label, icon: Icon }) => (
+                  {group.items.map((item) => {
+                    const { to, label, icon: Icon } = item;
+                    const kids = item.children;
+                    if (kids) {
+                      const active = kids.some(childActive);
+                      const open = openGroups[to] ?? active;
+                      const panelId = `nav-group-${to.slice(1)}`;
+                      return (
+                        <div key={to}>
+                          <button
+                            type="button"
+                            aria-label={label}
+                            aria-expanded={open}
+                            aria-controls={panelId}
+                            onClick={() => setOpenGroups((s) => ({ ...s, [to]: !open }))}
+                            onMouseEnter={(e) => showTip(e, label)}
+                            onFocus={(e) => showTip(e, label)}
+                            onMouseLeave={() => setTip(null)}
+                            onBlur={() => setTip(null)}
+                            className={`relative flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[14px] font-semibold text-[hsl(var(--primary-foreground)/.9)] transition hover:bg-[hsl(var(--primary-foreground)/.1)] [@media(min-height:760px)]:h-11 ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""} ${
+                              active && collapsed ? "lg:bg-[hsl(var(--primary-foreground)/.14)] lg:text-[hsl(var(--accent))]" : ""
+                            }`}
+                          >
+                            <Icon size={18} aria-hidden="true" className="shrink-0" />
+                            <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
+                            <ChevronDown
+                              size={16}
+                              aria-hidden="true"
+                              className={`shrink-0 transition-transform ${open ? "rotate-180" : ""} ${collapsed ? "lg:hidden" : ""}`}
+                            />
+                          </button>
+                          {open && (
+                            <div
+                              id={panelId}
+                              className={`ml-[21px] mt-0.5 flex flex-col gap-0.5 border-l border-[hsl(var(--primary-foreground)/.16)] pl-2 ${collapsed ? "lg:hidden" : ""}`}
+                            >
+                              {kids.map((c) => (
+                                <NavLink
+                                  key={c.to}
+                                  to={c.to}
+                                  end={c.end}
+                                  onClick={() => setMobileNavOpen(false)}
+                                  className={({ isActive }) =>
+                                    `flex h-9 items-center rounded-lg px-3 text-[13.5px] font-semibold transition ${
+                                      isActive
+                                        ? "bg-[hsl(var(--primary-foreground)/.14)] text-[hsl(var(--accent))]"
+                                        : "text-[hsl(var(--primary-foreground)/.9)] hover:bg-[hsl(var(--primary-foreground)/.1)]"
+                                    }`
+                                  }
+                                >
+                                  <span className="min-w-0 truncate">{c.label}</span>
+                                </NavLink>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                    return (
                     <NavLink
                       key={to}
                       to={to}
+                      end={item.end}
+                      aria-label={label}
+                      onMouseEnter={(e) => showTip(e, label)}
+                      onFocus={(e) => showTip(e, label)}
+                      onMouseLeave={() => setTip(null)}
+                      onBlur={() => setTip(null)}
                       onClick={() => setMobileNavOpen(false)}
                       className={({ isActive }) =>
-                        `flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-semibold transition [@media(min-height:760px)]:h-11 ${
+                        `relative flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-semibold transition [@media(min-height:760px)]:h-11 ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""} ${
                           isActive
-                            ? "bg-[hsl(var(--primary-foreground))] text-[hsl(var(--primary))]"
-                            : "text-[hsl(var(--primary-foreground)/.78)] hover:bg-[hsl(var(--primary-foreground)/.08)] hover:text-[hsl(var(--primary-foreground))]"
+                            ? "bg-[hsl(var(--primary-foreground)/.14)] text-[hsl(var(--accent))]"
+                            : "text-[hsl(var(--primary-foreground)/.9)] hover:bg-[hsl(var(--primary-foreground)/.1)]"
                         }`
                       }
                     >
                       <Icon size={18} aria-hidden="true" className="shrink-0" />
-                      <span className="min-w-0 truncate">{label}</span>
-                      <NavBadge count={badgeFor(to)} />
+                      <span className={`min-w-0 truncate ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
+                      <NavBadge count={badgeFor(to)} compact={collapsed} />
                     </NavLink>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}
           </nav>
 
-          {/* Signed-in account profile popover */}
-          <div ref={profileRef} className="relative">
-            {profileOpen && (
-              <div className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-[18px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] shadow-[0_18px_50px_-24px_hsl(220_45%_18%/.5)]">
-                <div className="border-b border-[hsl(var(--border)/.7)] px-4 py-3">
-                  <p className="truncate text-[14px] font-bold">{displayName || "—"}</p>
-                  <p className="mt-0.5 truncate text-[12px] text-[hsl(var(--muted-foreground))]">{email}</p>
-                </div>
-                <div className="p-1.5">
-                  <button
-                    type="button"
-                    onClick={() => { setProfileOpen(false); navigate("/account"); }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
-                  >
-                    <User size={16} className="text-[hsl(var(--muted-foreground))]" />
-                    Manage account
-                  </button>
-                  <button
-                    onClick={() => { setProfileOpen(false); setShowChangePassword(true); }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
-                  >
-                    <KeyRound size={16} className="text-[hsl(var(--muted-foreground))]" />
-                    Change password
-                  </button>
-                  <div className="my-1.5 h-px bg-[hsl(var(--border)/.7)]" />
-                  <button
-                    onClick={() => { setProfileOpen(false); setShowLogoutConfirm(true); }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-[hsl(var(--destructive))] transition hover:bg-[hsl(var(--destructive)/.1)]"
-                  >
-                    <Power size={16} />
-                    Sign out
-                  </button>
-                </div>
-              </div>
-            )}
-            <button
-              onClick={() => setProfileOpen((v) => !v)}
-              aria-expanded={profileOpen}
-              aria-label={`Account menu${displayName ? `, ${displayName}` : ""}`}
-              className="flex w-full items-center gap-3 rounded-xl bg-[hsl(var(--primary-foreground)/.07)] p-2.5 text-left transition hover:bg-[hsl(var(--primary-foreground)/.12)]"
-            >
-              <span className="h-11 w-11 shrink-0 rounded-full border-2 border-[hsl(var(--accent))] p-[3px]">
-                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--primary-foreground))] text-[12px] font-bold text-[hsl(var(--primary))]">
-                  {avatarUrl
-                    ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    : initials(fullName)}
-                </span>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-bold leading-[18px] text-[hsl(var(--primary-foreground))]">
-                  {displayName || "—"}
-                </span>
-                <span className="block text-[12px] leading-4 text-[hsl(var(--primary-foreground)/.6)]">
-                  {role === "admin" ? "Administrator" : "Staff"}
-                </span>
-              </span>
-              <ChevronUp
-                size={16}
-                className={`shrink-0 text-[hsl(var(--primary-foreground)/.7)] transition-transform ${profileOpen ? "" : "rotate-180"}`}
-              />
-            </button>
-          </div>
         </aside>
 
         {/* Page Container */}
@@ -473,32 +543,108 @@ export default function AdminLayout({
           <div className="workspace-grid pointer-events-none absolute inset-x-0 top-0 h-[420px]" />
           <div className="relative">
 
-            <header className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3.5 px-5 pb-4 pt-5 sm:px-8 lg:px-10">
+            <div className="sticky top-0 z-20 bg-[hsl(var(--primary))] shadow-[0_8px_20px_-16px_rgb(5_31_66/.55)]">
+            <header className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3.5 px-5 py-4 text-[hsl(var(--primary-foreground))] sm:px-8 lg:px-10 md:py-1.5">
               <button
                 onClick={() => setMobileNavOpen(true)}
                 aria-expanded={mobileNavOpen}
                 aria-label="Open navigation"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] lg:hidden"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[hsl(var(--primary-foreground)/.3)] bg-transparent text-[hsl(var(--primary-foreground))] lg:hidden"
               >
                 <Menu size={20} />
               </button>
               <div className="min-w-0">
-                {title && <h1 className="truncate text-[24px] font-extrabold leading-tight tracking-[-.02em]">{title}</h1>}
-                {subtitle && <p className="text-[13px] text-[hsl(var(--muted-foreground))]">{subtitle}</p>}
+                {title && (
+                  <h1 className="truncate text-[14px] font-semibold leading-tight">
+                    <span className="font-normal text-[hsl(var(--primary-foreground)/.72)]">Workspace › </span>{title}
+                  </h1>
+                )}
+                {subtitle && <p className="text-[12px] text-[hsl(var(--primary-foreground)/.78)]">{subtitle}</p>}
               </div>
               <div className="flex-1" />
               <div className="flex shrink-0 items-center gap-2.5">
                 {actions}
-                <div className="flex h-10 items-center rounded-[10px] bg-[hsl(var(--primary))] px-1.5">
+                <div className="flex h-10 items-center px-1.5 [&_button]:text-[hsl(var(--primary-foreground))]">
                   <NotificationBell />
+                </div>
+                <div ref={profileRef} className="relative">
+                  {profileOpen && (
+                    <div className="absolute right-0 top-full z-50 mt-2 w-[min(280px,calc(100vw-2rem))] overflow-hidden rounded-[18px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] shadow-[0_18px_50px_-24px_hsl(220_45%_18%/.5)]">
+                      <div className="border-b border-[hsl(var(--border)/.7)] px-4 py-3">
+                        <p className="truncate text-[14px] font-bold">{displayName || "—"}</p>
+                        <p className="mt-0.5 truncate text-[12px] text-[hsl(var(--muted-foreground))]">{email}</p>
+                      </div>
+                      <div className="p-1.5">
+                        <button
+                          type="button"
+                          onClick={() => { setProfileOpen(false); navigate("/account"); }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
+                        >
+                          <User size={16} className="text-[hsl(var(--muted-foreground))]" />
+                          Manage account
+                        </button>
+                        <button
+                          onClick={() => { setProfileOpen(false); setShowChangePassword(true); }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
+                        >
+                          <KeyRound size={16} className="text-[hsl(var(--muted-foreground))]" />
+                          Change password
+                        </button>
+                        <div className="my-1.5 h-px bg-[hsl(var(--border)/.7)]" />
+                        <button
+                          onClick={() => { setProfileOpen(false); setShowLogoutConfirm(true); }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-[hsl(var(--destructive))] transition hover:bg-[hsl(var(--destructive)/.1)]"
+                        >
+                          <Power size={16} />
+                          Sign out
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setProfileOpen((v) => !v)}
+                    aria-expanded={profileOpen}
+                    aria-label={`Account menu${displayName ? `, ${displayName}` : ""}`}
+                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-left transition hover:bg-[hsl(var(--primary-foreground)/.12)]"
+                  >
+                    <span className="h-10 w-10 shrink-0 rounded-full border-2 border-[hsl(var(--accent))] p-[3px]">
+                      <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--background))] text-[12px] font-bold text-[hsl(var(--primary))]">
+                        {avatarUrl
+                          ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                          : initials(fullName)}
+                      </span>
+                    </span>
+                    <span className="hidden min-w-0 sm:block">
+                      <span className="block max-w-[160px] truncate text-[13px] font-bold leading-[18px]">{displayName || "—"}</span>
+                      <span className="block text-[12px] leading-4 text-[hsl(var(--primary-foreground)/.78)]">
+                        {role === "admin" ? "Administrator" : "Staff"}
+                      </span>
+                    </span>
+                    <ChevronUp
+                      size={16}
+                      className={`shrink-0 transition-transform ${profileOpen ? "" : "rotate-180"}`}
+                    />
+                  </button>
                 </div>
               </div>
             </header>
+            </div>
 
             {children}
           </div>
         </main>
       </div>
+
+      {tip && (
+        <span
+          role="tooltip"
+          className="pointer-events-none fixed z-[60] hidden -translate-y-1/2 whitespace-nowrap rounded-lg bg-[hsl(var(--foreground))] px-2.5 py-1.5 text-[12px] font-semibold text-[hsl(var(--background))] shadow-lg lg:block"
+          style={{ left: 84, top: tip.top }}
+        >
+          {tip.label}
+        </span>
+      )}
 
       <ChangePasswordDialog open={showChangePassword} onClose={() => setShowChangePassword(false)} />
 
