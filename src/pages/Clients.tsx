@@ -46,9 +46,6 @@ const TABLE_HEAD =
 /* Toolbar buttons: 44px high, 14px radius. */
 const CTL_BASE =
   `inline-flex h-11 items-center justify-center rounded-[14px] text-[15px] font-bold ${FOCUS_RING}`;
-/* Navy primary button with the soft navy shadow (+ Add owner / + Add pet). */
-const BTN_PRIMARY =
-  `inline-flex h-11 shrink-0 items-center justify-center rounded-[14px] bg-[#0F2A5C] px-[22px] text-[15px] font-bold text-white shadow-[0_6px_14px_rgb(15_42_92/.25)] transition hover:bg-[#1E3F7F] ${FOCUS_RING}`;
 const CTL_FIELD = "border-[1.5px] border-[#0F2447] bg-white text-[#0F2447]";
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
@@ -750,15 +747,6 @@ export default function Clients() {
                 Export Excel
               </button>
             )}
-            <span className="flex-1" />
-            {/* Placeholder: there is no add form on this screen yet. */}
-            <button
-              type="button"
-              onClick={() => toast.info(view === "Patients" ? "Adding a pet isn't set up on this screen yet." : "Adding an owner isn't set up on this screen yet.")}
-              className={BTN_PRIMARY}
-            >
-              + {view === "Patients" ? "Add pet" : "Add owner"}
-            </button>
           </div>
 
         {/* ── List ── */}
