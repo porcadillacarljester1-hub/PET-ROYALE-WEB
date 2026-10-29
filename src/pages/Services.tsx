@@ -1,5 +1,6 @@
 import { useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
+import { NotificationBell } from "@/components/NotificationBell";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchServices, addService, updateService, deleteService,
@@ -14,9 +15,9 @@ import {
 import { ChevronDown, Loader2, Plus, Scale, Search, Settings2, Stethoscope } from "lucide-react";
 import { toast } from "sonner";
 
-/* The page layout, toolbar fields, segmented tabs, table, pills and buttons
-   below are the same ones the Patients, Appointments and Billing screens use,
-   so all of them look identical. If one changes, move them into a shared file. */
+/* The page layout, toolbar fields, tabs, table, pills and buttons below are
+   the same ones the Patients, Appointments and Billing screens use, so all of
+   them look identical. If one changes, move them into a shared file. */
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
@@ -66,29 +67,38 @@ function tierRangeProblem(tiers: TierInput[]): string | null {
   return null;
 }
 
-/* ── Page layout, same as the other redesigned screens ── */
-const PAGE_WRAP = "w-full px-0 pb-8";
-const CARD =
-  "bg-[hsl(var(--card))] border-b border-[hsl(var(--border))]";
-/* PANEL clips its rows to the rounded corners; CARD does not. */
-const PANEL = `overflow-hidden ${CARD}`;
+/* ── Page layout: same theme as AdminLayout. Shared workspace cards, Fraunces
+   headings, a solid navy table header with a gold underline, pale group bands.
+   The page background comes from AdminLayout. ── */
+const SERIF = {
+  fontFamily: "'Fraunces', Georgia, serif",
+  letterSpacing: "-.03em",
+} as const;
+/* PANEL clips its rows to the rounded corners. */
+const PANEL = "workspace-card mt-3 overflow-hidden rounded-2xl";
 const TABLE_HEAD =
-  "hidden gap-4 border-y border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
-/* Segmented tabs: one soft track with a navy tab for the chosen view. */
+  "hidden items-center gap-x-4 border-b-[3px] border-[hsl(var(--accent))] bg-[hsl(var(--primary))] px-4 py-3.5 text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--primary-foreground))] lg:grid";
+/* Header band of the dialogs: same navy and gold underline as the table header. */
+const DIALOG_HEAD =
+  "flex shrink-0 items-start justify-between gap-4 border-b-[3px] border-[hsl(var(--accent))] bg-[hsl(var(--primary))] px-6 py-5 text-[hsl(var(--primary-foreground))]";
+const DIALOG_CLOSE =
+  `min-h-[44px] shrink-0 rounded-xl border-[1.5px] border-[hsl(var(--primary-foreground)/.55)] px-3.5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:bg-[hsl(var(--primary-foreground)/.1)] ${FOCUS_RING}`;
+/* Opaque on purpose: dialogs must not show the page through them. */
+const DIALOG_BOX =
+  "!flex flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] p-0 [&>button]:hidden";
+/* Underline tabs: a navy line under the chosen one, as on Patients. */
 const SEG_TRACK =
-  "flex max-w-full gap-6 overflow-x-auto border-b border-[hsl(var(--border))] px-5";
+  "mt-7 flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b border-[hsl(var(--card-border))]";
 const segTab = (active: boolean) =>
-  `-mb-px flex h-12 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-1 text-[14px] transition ${FOCUS_RING} ${
+  `-mb-px flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-[16px] transition ${FOCUS_RING} ${
     active
-      ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
-      : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+      ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--primary))]"
+      : "border-transparent font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--primary))]"
   }`;
-/* Toolbar buttons: 44px high, 10px radius. */
-const CTL_BASE =
-  `inline-flex h-11 items-center justify-center rounded-[10px] text-[14px] font-bold ${FOCUS_RING}`;
-const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))]";
 const ADD_BTN =
-  `inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:opacity-90 ${FOCUS_RING}`;
+  `inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[hsl(var(--primary))] px-5 text-[15px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_14px_hsl(var(--primary)/.25)] transition hover:brightness-125 ${FOCUS_RING}`;
+const MANAGE_BTN =
+  `inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[15px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`;
 const OUTLINE_BTN =
   `inline-flex h-10 items-center justify-center rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`;
 
@@ -97,7 +107,7 @@ function SearchField({
   label, value, onChange, className = "",
 }: { label: string; value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <label className={`flex h-11 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--muted)/.5)] px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
+    <label className={`flex h-11 items-center gap-2.5 rounded-xl border border-[hsl(var(--input))] bg-[hsl(var(--card))] px-3.5 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--accent)/.4)] ${className}`}>
       <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
       <input
         type="search"
@@ -105,7 +115,7 @@ function SearchField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={label}
         aria-label={label}
-        className="min-w-0 flex-1 bg-transparent text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
+        className="min-w-0 flex-1 bg-transparent text-[15px] text-[hsl(var(--primary))] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
       />
     </label>
   );
@@ -124,7 +134,7 @@ function SelectField({
         value={value}
         onChange={onChange}
         aria-label={label}
-        className={`h-11 w-full appearance-none rounded-[10px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--primary))] ${FOCUS_RING}`}
+        className={`h-11 w-full appearance-none rounded-xl border border-[hsl(var(--input))] bg-[hsl(var(--card))] pl-3.5 pr-9 text-[15px] font-semibold text-[hsl(var(--primary))] transition focus:border-[hsl(var(--primary))] ${FOCUS_RING}`}
       >
         {children}
       </select>
@@ -133,71 +143,20 @@ function SelectField({
   );
 }
 
-/* ── Dialog pieces (the dialogs keep their floating-label look) ── */
-
-/* Floating-label fields: the label sits inside the field and moves up
-   once there is something in it, like the sign-in form in the app. */
-const FLOAT_BOX =
-  "w-full rounded-[16px] border-[1.5px] border-[hsl(var(--input))] bg-[hsl(var(--card))] text-[16px] font-medium transition focus:border-[hsl(var(--primary))] focus:outline-none";
-const FLOAT_LABEL_UP = "pointer-events-none absolute left-4 top-2 text-[13px] font-medium leading-4 text-[hsl(var(--muted-foreground))]";
-
-function FloatInput({
-  label, value, onChange, type = "text", className = "", ...rest
-}: {
-  label: string; value: string; onChange: (v: string) => void; type?: string; className?: string;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
-  return (
-    <div className={`relative ${className}`}>
-      <input
-        {...rest}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder=" "
-        aria-label={label}
-        className={`peer h-14 ${FLOAT_BOX} px-4 pb-1.5 pt-6`}
-      />
-      <span
-        className="pointer-events-none absolute left-4 top-[16px] text-[16px] leading-6 text-[hsl(var(--muted-foreground))] transition-all peer-focus:top-2 peer-focus:text-[13px] peer-focus:leading-4 peer-[:not(:placeholder-shown)]:top-2 peer-[:not(:placeholder-shown)]:text-[13px] peer-[:not(:placeholder-shown)]:leading-4"
-      >
-        {label}
-      </span>
-    </div>
-  );
-}
-
-function FloatSelect({
-  label, value, onChange, children, className = "",
-}: {
-  label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
-  children: React.ReactNode; className?: string;
-}) {
-  return (
-    <div className={`relative ${className}`}>
-      <select
-        value={value}
-        onChange={onChange}
-        aria-label={label}
-        className={`h-14 appearance-none ${FLOAT_BOX} pb-1 pl-4 pr-10 pt-6`}
-      >
-        {children}
-      </select>
-      <span className={FLOAT_LABEL_UP}>{label}</span>
-      <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-    </div>
-  );
-}
-
-/* Dialog buttons: the pill shape the other dialogs use. */
-const BTN_SOLID =
-  "flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none";
-const BTN_OUTLINE =
-  "h-12 rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-6 text-[16px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50";
-const TEXT_ACTION = "shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline";
-/* Category row actions: 44px tall to tap comfortably, with Delete set apart
-   by a divider and a lighter weight, since it is the less common action. */
-const ROW_ACTION = "flex min-h-[44px] shrink-0 items-center px-3 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline";
-const ROW_DANGER = "ml-1 flex min-h-[44px] shrink-0 items-center border-l border-[hsl(var(--card-border))] pl-4 pr-2 text-[15px] font-medium text-[hsl(var(--destructive))] hover:underline";
+/* Add / Edit service form: labels above the fields, as on Appointments. */
+const FORM_LABEL = "mb-1.5 block text-[14px] font-bold text-[hsl(var(--primary))]";
+const FORM_BOX =
+  "h-11 w-full min-w-0 rounded-xl border border-[hsl(var(--input))] bg-[hsl(var(--card))] px-3.5 text-[15px] text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))] transition focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent)/.3)]";
+const FORM_READONLY = "!bg-[hsl(var(--muted))] !text-[hsl(var(--muted-foreground))]";
+const FORM_CANCEL =
+  `min-h-[44px] rounded-xl border border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-6 text-[15px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
+const FORM_SAVE =
+  `inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[hsl(var(--primary))] px-6 text-[15px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_14px_hsl(var(--primary)/.25)] transition hover:brightness-125 disabled:opacity-45 disabled:shadow-none ${FOCUS_RING}`;
+const PRICING_CHOICES: { key: "flat" | "weight_tiered" | "variable"; title: string; hint: string }[] = [
+  { key: "flat", title: "Fixed price", hint: "Same price for every pet" },
+  { key: "weight_tiered", title: "By pet weight", hint: "A price for each weight range" },
+  { key: "variable", title: "Set at billing", hint: "Price is entered at the visit" },
+];
 
 interface ServiceCategory { id: string; name: string; sort_order: number; }
 
@@ -327,87 +286,82 @@ function ManageServiceCategoriesDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="!flex max-h-[80vh] max-w-[520px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-4 pt-6">
-            <div>
+        <DialogContent className={`${DIALOG_BOX} max-h-[80vh] max-w-[560px]`}>
+          <div className={DIALOG_HEAD}>
+            <div className="min-w-0">
               <DialogTitle asChild>
-                <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Manage categories</h2>
+                <h2 style={SERIF} className="text-[26px] font-bold leading-tight">Manage categories</h2>
               </DialogTitle>
-              <DialogDescription asChild>
-                <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">How services are grouped</p>
-              </DialogDescription>
+              <DialogDescription className="mt-1 text-[13.5px] text-[hsl(var(--primary-foreground)/.8)]">How services are grouped</DialogDescription>
             </div>
-            <button
-              onClick={close}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
+            <button onClick={close} className={DIALOG_CLOSE}>
               Close
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+            <label htmlFor="svc-new-category" className={FORM_LABEL}>New category</label>
             <div className="flex items-start gap-3">
-              <FloatInput
-                label="New category"
+              <input
+                id="svc-new-category"
+                className={`${FORM_BOX} flex-1`}
                 value={newName}
-                onChange={setNewName}
+                onChange={(e) => setNewName(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+                placeholder="Category name"
                 autoComplete="off"
-                className="min-w-0 flex-1"
               />
-              <button
-                onClick={handleAdd}
-                disabled={adding || !newName.trim()}
-                className="flex h-14 items-center justify-center rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none"
-              >
-                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+              <button onClick={handleAdd} disabled={adding || !newName.trim()} className={FORM_SAVE}>
+                {adding ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Adding" /> : "Add"}
               </button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-[24px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4">
+
+            <div className="mt-5 overflow-hidden rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))]">
+              <div className="border-b border-[hsl(var(--card-border))] bg-[hsl(var(--muted))] px-4 py-2.5 text-[13px]">
+                <span className="font-bold text-[hsl(var(--primary))]">Categories</span>
+                <span className="ml-2 text-[hsl(var(--muted-foreground))]">{categories.length}</span>
+              </div>
               {categories.length === 0 ? (
-                <p className="py-8 text-center text-[15px] text-[hsl(var(--muted-foreground))]">
+                <p className="px-4 py-8 text-center text-[14.5px] text-[hsl(var(--muted-foreground))]">
                   No categories yet. Add the first one above.
                 </p>
               ) : (
-                categories.map((c, i) => {
+                categories.map((c) => {
                   const n = countFor(c.name);
                   return (
-                    <div
-                      key={c.id}
-                      className={`flex items-center gap-3 py-3 ${i < categories.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
-                    >
+                    <div key={c.id} className="flex items-center gap-3 border-b border-[hsl(var(--card-border))] px-4 py-2 last:border-b-0">
                       {editingId === c.id ? (
                         <>
-                          <FloatInput
-                            label="Name"
+                          <input
+                            aria-label={`New name for ${c.name}`}
+                            className={`${FORM_BOX} flex-1`}
                             value={editingName}
-                            onChange={setEditingName}
+                            onChange={(e) => setEditingName(e.target.value)}
                             onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
                             autoFocus
-                            className="min-w-0 flex-1"
                           />
-                          <button onClick={saveEdit} disabled={saving} className={TEXT_ACTION}>
-                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
+                          <button onClick={saveEdit} disabled={saving} className={FORM_SAVE}>
+                            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Saving" /> : "Save"}
                           </button>
-                          <button
-                            onClick={() => setEditingId(null)}
-                            className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--muted-foreground))] hover:underline"
-                          >
+                          <button onClick={() => setEditingId(null)} className={`min-h-[44px] shrink-0 rounded px-2 text-[14px] font-bold text-[hsl(var(--muted-foreground))] hover:underline ${FOCUS_RING}`}>
                             Cancel
                           </button>
                         </>
                       ) : (
                         <>
-                          <span className="min-w-0 flex-1 break-words text-[16px] font-bold leading-snug">{c.name}</span>
-                          <span className="shrink-0 text-[14px] text-[hsl(var(--muted-foreground))]">
-                            {n} service{n === 1 ? "" : "s"}
-                          </span>
-                          <button onClick={() => startEdit(c)} aria-label={`Rename ${c.name}`} className={ROW_ACTION}>
+                          <span className="min-w-0 flex-1 break-words text-[15px] font-bold leading-snug text-[hsl(var(--primary))]">{c.name}</span>
+                          <span className="shrink-0 text-[13px] text-[hsl(var(--muted-foreground))]">{n} service{n === 1 ? "" : "s"}</span>
+                          <button
+                            onClick={() => startEdit(c)}
+                            aria-label={`Rename ${c.name}`}
+                            className={`min-h-[44px] shrink-0 rounded px-2 text-[14px] font-bold text-[hsl(var(--primary))] underline ${FOCUS_RING}`}
+                          >
                             Rename
                           </button>
                           <button
                             onClick={() => { setDeleteTarget(c); setMoveTo(""); }}
                             aria-label={`Delete ${c.name}`}
-                            className={ROW_DANGER}
+                            className={`min-h-[44px] shrink-0 rounded border-l border-[hsl(var(--card-border))] pl-3 pr-1 text-[14px] font-semibold text-[hsl(var(--destructive))] underline ${FOCUS_RING}`}
                           >
                             Delete
                           </button>
@@ -419,8 +373,8 @@ function ManageServiceCategoriesDialog({
               )}
             </div>
           </div>
-          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button onClick={close} className={`${BTN_SOLID} w-full`}>Done</button>
+          <div className="shrink-0 border-t border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-6 py-4">
+            <button onClick={close} className={`${FORM_SAVE} w-full`}>Done</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -429,9 +383,9 @@ function ManageServiceCategoriesDialog({
         open={!!deleteTarget}
         onOpenChange={(o) => { if (!o && !deleting) { setDeleteTarget(null); setMoveTo(""); } }}
       >
-        <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))]">
+        <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))]">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-lg font-bold tracking-[-.02em]">Delete this category?</AlertDialogTitle>
+            <AlertDialogTitle style={SERIF} className="text-[22px] font-bold leading-tight text-[hsl(var(--primary))]">Delete this category?</AlertDialogTitle>
             <AlertDialogDescription className="leading-relaxed text-[hsl(var(--muted-foreground))]">
               {deleteCount === 0 ? (
                 <>
@@ -454,19 +408,30 @@ function ManageServiceCategoriesDialog({
                 This is the only category. Add another one first, so these services have somewhere to go.
               </p>
             ) : (
-              <FloatSelect label="Move services to" value={moveTo} onChange={(e) => setMoveTo(e.target.value)}>
-                <option value="">Select a category</option>
-                {moveOptions.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </FloatSelect>
+              <div>
+                <label htmlFor="svc-move-to" className={FORM_LABEL}>Move services to</label>
+                <div className="relative">
+                  <select
+                    id="svc-move-to"
+                    value={moveTo}
+                    onChange={(e) => setMoveTo(e.target.value)}
+                    className={`${FORM_BOX} appearance-none pr-10`}
+                  >
+                    <option value="">Select a category</option>
+                    {moveOptions.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                  </select>
+                  <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+                </div>
+              </div>
             )
           )}
 
           <AlertDialogFooter>
-            <AlertDialogCancel className={`${BTN_OUTLINE} mt-0`} disabled={deleting}>Keep category</AlertDialogCancel>
+            <AlertDialogCancel className={`${FORM_CANCEL} mt-0`} disabled={deleting}>Keep category</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); handleDelete(); }}
               disabled={deleting || !canConfirmDelete || (deleteCount > 0 && moveOptions.length === 0)}
-              className="h-12 rounded-full bg-[hsl(var(--destructive))] px-6 text-[16px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90"
+              className="min-h-[44px] rounded-xl bg-[hsl(var(--destructive))] px-6 text-[15px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90 disabled:opacity-45"
             >
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete category"}
             </AlertDialogAction>
@@ -633,12 +598,22 @@ export default function Services() {
     const last = tiers[tiers.length - 1];
     setTiers([...tiers, { min_weight: last?.max_weight ?? 0, max_weight: (last?.max_weight ?? 0) + 5, price: 0 }]);
   };
+  /* Changing a tier's "To" also moves the next tier's "From", so the tiers
+     always join up with no gap or overlap. */
   const updateTier = (i: number, field: keyof TierInput, value: number) => {
-    setTiers(tiers.map((t, idx) => (idx === i ? { ...t, [field]: value } : t)));
+    setTiers(tiers.map((t, idx) => {
+      if (idx === i) return { ...t, [field]: value };
+      if (field === "max_weight" && idx === i + 1) return { ...t, min_weight: value };
+      return t;
+    }));
   };
   const removeTier = (i: number) => {
     if (tiers.length === 1) return;
-    setTiers(tiers.filter((_, idx) => idx !== i));
+    const left = tiers.filter((_, idx) => idx !== i);
+    setTiers(left.map((t, idx) => {
+      if (idx === 0) return i === 0 ? { ...t, min_weight: tiers[0].min_weight } : t;
+      return { ...t, min_weight: left[idx - 1].max_weight };
+    }));
   };
 
   const renderPrice = (s: Service) => {
@@ -677,11 +652,24 @@ export default function Services() {
   ];
 
   return (
-    <AdminLayout title="Services">
-      <div className={PAGE_WRAP}>
+    <AdminLayout bare>
+      <div className="text-[hsl(var(--foreground))]">
+        <div className="mx-auto w-full max-w-[1440px] px-5 pb-12 pt-8 sm:px-8 lg:px-10">
 
-        {/* ── Toolbar: pricing tabs, search, category, actions ── */}
-        <div className={`${CARD} flex flex-col pb-4`}>
+        {/* ── Header ── */}
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="display-face text-[36px] font-extrabold leading-[1.15] text-[hsl(var(--primary))]">Services</h1>
+            <p className="mt-1.5 text-[15px] text-[hsl(var(--muted-foreground))]">Treatments and prices</p>
+          </div>
+          {/* Desktop: the bell sits in the title lane. Phones have it in the slim top bar. */}
+          <div className="hidden shrink-0 lg:block">
+            <NotificationBell />
+          </div>
+        </header>
+
+        {/* ── Pricing tabs, then search, category and actions ── */}
+        <div className="flex flex-col">
           <div role="group" aria-label="Pricing type" className={SEG_TRACK}>
             {TABS.map((t) => {
               const active = pricingFilter === t.key;
@@ -697,8 +685,8 @@ export default function Services() {
                   <span
                     className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold tabular-nums ${
                       active
-                        ? "bg-white/20"
-                        : "bg-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]"
+                        ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
+                        : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"
                     } ${t.n === 0 && !active ? "opacity-50" : ""}`}
                   >
                     {loading ? "—" : t.n}
@@ -708,7 +696,7 @@ export default function Services() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 px-5 pt-4">
+          <div className="mt-5 flex flex-wrap items-center gap-3">
             <SearchField
               label="Search services"
               value={search}
@@ -727,7 +715,7 @@ export default function Services() {
             <div className="flex-1" />
             <button
               onClick={() => setShowManageCategories(true)}
-              className={`${CTL_BASE} ${CTL_FIELD} shrink-0 gap-2 px-5 transition hover:bg-[hsl(var(--muted))]`}
+              className={MANAGE_BTN}
             >
               <Settings2 size={16} aria-hidden="true" />
               Manage categories
@@ -740,8 +728,7 @@ export default function Services() {
         </div>
 
         {/* ── Table ── */}
-        <div className={PANEL}>
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-6">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 px-1">
             <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
               {hasFilters
                 ? `${filtered.length} of ${services.length} shown`
@@ -769,6 +756,7 @@ export default function Services() {
               </button>
             </div>
           </div>
+        <div className={PANEL}>
           <div className={`${TABLE_HEAD} ${ROW_GRID}`}>
             <span>Service</span>
             <span>Pricing</span>
@@ -814,14 +802,14 @@ export default function Services() {
                     aria-expanded={!closed}
                     aria-controls={panelId}
                     disabled={searching}
-                    className={`flex w-full items-center gap-2.5 border-t border-[hsl(var(--border)/.7)] bg-[hsl(var(--muted)/.4)] px-5 py-3 text-left text-[14px] transition hover:bg-[hsl(var(--muted)/.6)] disabled:cursor-default lg:px-6 ${FOCUS_RING}`}
+                    className={`flex w-full items-center gap-2.5 border-t border-[hsl(var(--card-border))] bg-[hsl(var(--muted))] px-4 py-2.5 text-left text-[14px] transition hover:bg-[hsl(var(--secondary)/.5)] disabled:cursor-default ${FOCUS_RING}`}
                   >
                     <ChevronDown
                       size={16}
                       aria-hidden="true"
                       className={`shrink-0 text-[hsl(var(--muted-foreground))] transition-transform ${closed ? "-rotate-90" : ""}`}
                     />
-                    <span className="font-bold">{group.category}</span>
+                    <span className="font-bold text-[hsl(var(--primary))]">{group.category}</span>
                     <span className="font-medium text-[hsl(var(--muted-foreground))]">
                       {group.items.length} service{group.items.length === 1 ? "" : "s"}
                     </span>
@@ -837,7 +825,7 @@ export default function Services() {
                       {group.items.map((s) => (
                         <div
                           key={s.id}
-                          className={`grid gap-3 border-t border-[hsl(var(--border)/.55)] px-5 py-3.5 transition hover:bg-[hsl(var(--muted)/.35)] lg:items-center lg:gap-4 lg:px-6 ${ROW_GRID}`}
+                          className={`grid gap-3 gap-x-4 border-t border-[hsl(var(--card-border))] px-4 py-3.5 transition hover:bg-[hsl(var(--muted)/.5)] lg:items-center ${ROW_GRID}`}
                         >
                           <p className="min-w-0 text-[14px] font-bold">{s.name}</p>
 
@@ -871,133 +859,234 @@ export default function Services() {
           )}
 
           {!loading && grouped.length > 0 && (
-            <div className="border-t border-[hsl(var(--border)/.7)] px-6 py-3.5">
+            <div className="border-t border-[hsl(var(--card-border))] px-4 py-3.5">
               <p className="text-[14px] text-[hsl(var(--muted-foreground))]">
                 Showing <strong className="text-[hsl(var(--foreground))]">{filtered.length}</strong> of {services.length} service{services.length === 1 ? "" : "s"}
               </p>
             </div>
           )}
         </div>
+        </div>
       </div>
 
       {/* Add / Edit dialog */}
       <Dialog open={showDialog} onOpenChange={(open) => { if (!open && !saving) closeDialog(); }}>
-        <DialogContent className="!flex max-h-[94vh] max-w-[520px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-center justify-between gap-3 px-6 pb-3 pt-6">
-            <DialogTitle asChild>
-              <h2 className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">
-                {editTarget ? "Edit service" : "Add service"}
-              </h2>
-            </DialogTitle>
-            <DialogDescription className="sr-only">
-              {editTarget
-                ? "Change this service's name, category and price."
-                : "Enter the name, category and price for a new service."}
-            </DialogDescription>
-            <button
-              onClick={closeDialog}
-              disabled={saving}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
+        <DialogContent className={`${DIALOG_BOX} max-h-[94vh] max-w-[560px]`}>
+          <div className={DIALOG_HEAD}>
+            <div className="min-w-0">
+              <DialogTitle asChild>
+                <h2 style={SERIF} className="text-[26px] font-bold leading-tight">
+                  {editTarget ? "Edit service" : "Add service"}
+                </h2>
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-[13.5px] text-[hsl(var(--primary-foreground)/.8)]">
+                {editTarget
+                  ? "Change this service's name, category and price."
+                  : "Add a treatment your clinic offers so it can be booked and billed."}
+              </DialogDescription>
+            </div>
+            <button onClick={closeDialog} disabled={saving} className={DIALOG_CLOSE}>
               Close
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pb-4 pt-2">
-            <FloatInput label="Service name" value={name} onChange={setName} autoComplete="off" />
-
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-6">
             <div>
-              <FloatSelect label="Category" value={category} onChange={(e) => setCategory(e.target.value)}>
-                <option value="" />
-                {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </FloatSelect>
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-[14px] text-[hsl(var(--muted-foreground))]">
-                  {categories.length === 0 ? "No categories yet. Use Manage to add the first one." : "Category not listed?"}
-                </p>
-                <button type="button" onClick={() => setShowManageCategories(true)} className={TEXT_ACTION}>
-                  Manage
-                </button>
-              </div>
+              <label htmlFor="svc-name" className={FORM_LABEL}>Service name</label>
+              <input
+                id="svc-name"
+                className={FORM_BOX}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Service name"
+                autoComplete="off"
+              />
             </div>
 
-            <FloatSelect
-              label="How it's priced"
-              value={pricingType}
-              onChange={(e) => setPricingType(e.target.value as typeof pricingType)}
-            >
-              <option value="flat">Fixed price — same for every pet</option>
-              <option value="weight_tiered">By pet weight — price per weight range</option>
-              <option value="variable">Set at billing — price entered at the visit</option>
-            </FloatSelect>
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="svc-category" className={FORM_LABEL}>Category</label>
+                <button
+                  type="button"
+                  onClick={() => setShowManageCategories(true)}
+                  className={`mb-1.5 rounded text-[13.5px] font-bold text-[hsl(var(--primary))] underline ${FOCUS_RING}`}
+                >
+                  Manage categories
+                </button>
+              </div>
+              <div className="relative">
+                <select
+                  id="svc-category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className={`${FORM_BOX} appearance-none pr-10`}
+                >
+                  <option value="">Select a category</option>
+                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                </select>
+                <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+              </div>
+              {categories.length === 0 && (
+                <p className="mt-1.5 text-[13px] text-[hsl(var(--muted-foreground))]">No categories yet. Use Manage categories to add the first one.</p>
+              )}
+            </div>
+
+            <fieldset>
+              <legend className={FORM_LABEL}>How it&apos;s priced</legend>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                {PRICING_CHOICES.map((o) => {
+                  const on = pricingType === o.key;
+                  return (
+                    <label
+                      key={o.key}
+                      className={`block min-h-[84px] cursor-pointer rounded-xl border-[1.5px] p-3 transition focus-within:ring-2 focus-within:ring-[hsl(var(--accent)/.4)] ${
+                        on
+                          ? "border-[hsl(var(--primary))] bg-[hsl(var(--secondary)/.5)]"
+                          : "border-[hsl(var(--input))] bg-[hsl(var(--card))] hover:bg-[hsl(var(--muted)/.5)]"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="pricing-type"
+                        value={o.key}
+                        checked={on}
+                        onChange={() => setPricingType(o.key)}
+                        className="mr-1.5 align-[-2px] accent-[hsl(var(--primary))]"
+                      />
+                      <b className="text-[14px] text-[hsl(var(--primary))]">{o.title}</b>
+                      <span className="mt-1 block text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{o.hint}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
 
             {pricingType === "flat" && (
               <div>
-                <FloatInput label="Price (₱)" type="number" min="1" step="1" inputMode="numeric" value={price} onChange={setPrice} />
+                <label htmlFor="svc-price" className={FORM_LABEL}>Price (₱)</label>
+                <div className="relative">
+                  <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-[hsl(var(--muted-foreground))]">₱</span>
+                  <input
+                    id="svc-price"
+                    type="number" min="1" step="1" inputMode="numeric"
+                    className={`${FORM_BOX} pl-8`}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
                 {price !== "" && !priceOk ? (
-                  <p role="alert" className="mt-1.5 px-1 text-[14px] text-[hsl(var(--destructive))]">Needs a whole amount above ₱0, like 150.</p>
+                  <p role="alert" className="mt-1.5 text-[14px] text-[hsl(var(--destructive))]">Needs a whole amount above ₱0, like 150.</p>
                 ) : (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     {[50, 100, 500].map((n) => (
                       <button
                         key={n}
                         type="button"
                         onClick={() => setPrice(String((parseInt(price, 10) || 0) + n))}
-                        className={`h-8 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-3 text-[14px] font-bold text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
+                        className={`h-10 rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
                       >
                         +{n}
                       </button>
                     ))}
-                    <span className="text-[14px] text-[hsl(var(--muted-foreground))]">Whole pesos only, like 150.</span>
+                    <span className="text-[13px] text-[hsl(var(--muted-foreground))]">Whole pesos only, like 150.</span>
                   </div>
                 )}
               </div>
             )}
 
+            {pricingType === "variable" && (
+              <div className="rounded-xl border border-[hsl(var(--teal)/.25)] bg-[hsl(var(--secondary)/.45)] px-4 py-3 text-[14.5px] leading-snug text-[hsl(var(--foreground))]">
+                The price is entered by staff when the visit is billed. This service shows <b>Set at billing</b> in the list.
+              </div>
+            )}
+
             {pricingType === "weight_tiered" && (
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[16px] font-bold">Weight tiers</span>
-                  <button type="button" onClick={addTier} className={TEXT_ACTION}>Add tier</button>
+                <span className={FORM_LABEL}>Weight tiers</span>
+                <div className="hidden grid-cols-[90px_90px_minmax(0,1fr)_76px] gap-x-2.5 pb-1.5 text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--muted-foreground))] sm:grid">
+                  <span>From (kg)</span><span>To (kg)</span><span>Price (₱)</span><span />
                 </div>
-                <div className="space-y-3">
+                <div className="space-y-3 sm:space-y-2">
                   {tiers.map((t, i) => (
-                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2">
-                      <FloatInput label="From (kg)" type="number" min="0" step="1" inputMode="numeric" value={String(t.min_weight)} onChange={(v) => updateTier(i, "min_weight", parseInt(v, 10) || 0)} />
-                      <FloatInput label="To (kg)" type="number" min="0" step="1" inputMode="numeric" value={String(t.max_weight)} onChange={(v) => updateTier(i, "max_weight", parseInt(v, 10) || 0)} />
-                      <FloatInput label="Price (₱)" type="number" min="0" step="1" inputMode="numeric" value={String(t.price)} onChange={(v) => updateTier(i, "price", parseInt(v, 10) || 0)} />
+                    <div key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[90px_90px_minmax(0,1fr)_76px] sm:items-center sm:gap-x-2.5">
+                      <div>
+                        <span className="mb-1 block text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--muted-foreground))] sm:hidden">From (kg)</span>
+                        <input
+                          aria-label={`Tier ${i + 1} from, kg`}
+                          type="number" min="0" step="1" inputMode="numeric"
+                          className={`${FORM_BOX} ${i > 0 ? FORM_READONLY : ""}`}
+                          readOnly={i > 0}
+                          value={String(t.min_weight)}
+                          onChange={(e) => updateTier(i, "min_weight", parseInt(e.target.value, 10) || 0)}
+                        />
+                      </div>
+                      <div>
+                        <span className="mb-1 block text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--muted-foreground))] sm:hidden">To (kg)</span>
+                        <input
+                          aria-label={`Tier ${i + 1} to, kg`}
+                          type="number" min="0" step="1" inputMode="numeric"
+                          className={FORM_BOX}
+                          value={String(t.max_weight)}
+                          onChange={(e) => updateTier(i, "max_weight", parseInt(e.target.value, 10) || 0)}
+                        />
+                      </div>
+                      <div className="col-span-2 sm:col-span-1">
+                        <span className="mb-1 block text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--muted-foreground))] sm:hidden">Price (₱)</span>
+                        <div className="relative">
+                          <span aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-[hsl(var(--muted-foreground))]">₱</span>
+                          <input
+                            aria-label={`Tier ${i + 1} price`}
+                            type="number" min="0" step="1" inputMode="numeric"
+                            className={`${FORM_BOX} pl-8`}
+                            value={String(t.price)}
+                            onChange={(e) => updateTier(i, "price", parseInt(e.target.value, 10) || 0)}
+                          />
+                        </div>
+                      </div>
                       <button
                         type="button"
                         onClick={() => removeTier(i)}
                         disabled={tiers.length === 1}
-                        aria-label="Remove tier"
-                        className="px-1 py-2 text-[14px] font-bold text-[hsl(var(--destructive))] hover:underline disabled:opacity-30 disabled:no-underline"
+                        aria-label={`Remove tier ${i + 1}`}
+                        className={`col-span-2 min-h-[44px] justify-self-start rounded px-1 text-[14px] font-bold text-[hsl(var(--destructive))] underline disabled:no-underline disabled:opacity-35 sm:col-span-1 ${FOCUS_RING}`}
                       >
                         Remove
                       </button>
                     </div>
                   ))}
                 </div>
-                {rangeProblem && (
-                  <p role="alert" className="mt-2 px-1 text-[14px] text-[hsl(var(--destructive))]">{rangeProblem}</p>
+                <button
+                  type="button"
+                  onClick={addTier}
+                  className={`mt-3 min-h-[44px] rounded-xl border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
+                >
+                  + Add tier
+                </button>
+                {rangeProblem ? (
+                  <p role="alert" className="mt-2 text-[14px] text-[hsl(var(--destructive))]">{rangeProblem}</p>
+                ) : (
+                  <p className="mt-2 text-[13px] text-[hsl(var(--muted-foreground))]">
+                    Each tier starts where the one before it ends, so every weight has a price. Every tier needs a price.
+                  </p>
                 )}
               </div>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-6 py-4">
             {editTarget && (
               <button
                 type="button"
                 onClick={() => setDeleteTarget(editTarget)}
                 disabled={saving}
-                className={`mr-auto rounded-full px-2 py-2 text-[15px] font-bold text-[hsl(var(--destructive))] hover:underline ${FOCUS_RING}`}
+                className={`mr-auto min-h-[44px] rounded px-2 text-[15px] font-bold text-[hsl(var(--destructive))] hover:underline ${FOCUS_RING}`}
               >
                 Delete service
               </button>
             )}
-            <button onClick={closeDialog} disabled={saving} className={BTN_OUTLINE}>Cancel</button>
-            <button onClick={handleSave} disabled={saving || !canSave} className={BTN_SOLID}>
+            <button onClick={closeDialog} disabled={saving} className={FORM_CANCEL}>Cancel</button>
+            <button onClick={handleSave} disabled={saving || !canSave} className={FORM_SAVE}>
               {saving
                 ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
                 : editTarget ? "Save changes" : "Add service"}
@@ -1011,20 +1100,20 @@ export default function Services() {
         open={!!deleteTarget}
         onOpenChange={(open) => { if (!open && !deleting) setDeleteTarget(null); }}
       >
-        <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))]">
+        <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))]">
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-lg font-bold tracking-[-.02em]">{deleteTarget ? `Delete ${deleteTarget.name}?` : "Delete service?"}</AlertDialogTitle>
+            <AlertDialogTitle style={SERIF} className="text-[22px] font-bold leading-tight text-[hsl(var(--primary))]">{deleteTarget ? `Delete ${deleteTarget.name}?` : "Delete service?"}</AlertDialogTitle>
             <AlertDialogDescription className="leading-relaxed text-[hsl(var(--muted-foreground))]">
               It will be removed from the service list and can no longer be added to invoices.
               This can't be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className={`${BTN_OUTLINE} mt-0`} disabled={deleting}>Keep service</AlertDialogCancel>
+            <AlertDialogCancel className={`${FORM_CANCEL} mt-0`} disabled={deleting}>Keep service</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); handleDelete(); }}
               disabled={deleting}
-              className="h-12 rounded-full bg-[hsl(var(--destructive))] px-6 text-[16px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90"
+              className="min-h-[44px] rounded-xl bg-[hsl(var(--destructive))] px-6 text-[15px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90 disabled:opacity-45"
             >
               {deleting ? "Deleting…" : "Delete service"}
             </AlertDialogAction>

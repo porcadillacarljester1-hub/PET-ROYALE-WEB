@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Settings, Menu, X, Power,
     ChevronUp, ChevronDown, KeyRound, User,
-  LayoutDashboard, CalendarDays, PawPrint, Receipt, Scissors, Package, BarChart3, Users,
+  LayoutDashboard, CalendarDays, PawPrint, Receipt, ClipboardList, Scissors, Package, BarChart3, Users,
   type LucideIcon,
 } from "lucide-react";
 import { useAdminStore } from "@/store/adminStore";
@@ -19,28 +19,31 @@ const THEME_CSS = `
          Policy blocks outside stylesheets. */
 
       :root {
-        /* Logo palette: navy, gold and cream, taken from the crest's pixels.
-            Brand tokens only (primary, accent, ring, text). Status colours keep
-            their own meaning: destructive stays red, and the green/amber/blue
-            used on status pills are untouched. */
-        --background: 42 32% 93%;
+        /* Palette: navy, gold, white and teal. Navy and gold come from the
+            logo; teal is the second brand colour and only appears in the
+            gradients and the cool-tinted neutrals. Brand tokens only
+            (primary, accent, ring, text). Status colours keep their own
+            meaning: destructive stays red, and the green/amber/blue used on
+            status pills are untouched. */
+        --background: 0 0% 100%;
         --foreground: 215 30% 16%;
-        --border: 41 23% 83%;
-        --input: 41 23% 80%;
+        --border: 180 14% 84%;
+        --input: 180 14% 80%;
         --ring: 215 55% 32%;
-        --card: 40 36% 97%;
+        --card: 0 0% 100%;
         --card-foreground: 215 30% 16%;
-        --card-border: 41 23% 85%;
-        --popover: 40 36% 97%;
+        --card-border: 180 16% 85%;
+        --popover: 0 0% 100%;
         --popover-foreground: 215 30% 16%;
         --primary: 215 86% 14%;
         --primary-foreground: 49 33% 95%;
-        --secondary: 86 44% 78%;
+        --secondary: 174 40% 86%;
         --secondary-foreground: 215 30% 16%;
-        --muted: 40 23% 88%;
+        --muted: 180 18% 93%;
         --muted-foreground: 173 14% 35%;
         --accent: 43 72% 53%;
         --accent-foreground: 215 40% 15%;
+        --teal: 182 72% 21%;
         --destructive: 3 65% 54%;
         --destructive-foreground: 42 32% 96%;
         --radius: 1rem;
@@ -88,7 +91,18 @@ const THEME_CSS = `
         display: none;
       }
 
-      /* 88% opaque on purpose: cards sit on the textured page background.
+      /* Page background: white into a pale teal into a pale gold. Kept light
+         so text on cards and on the page itself stays readable. */
+      .app-bg {
+        background: linear-gradient(135deg, hsl(0 0% 100%) 0%, hsl(174 45% 91%) 48%, hsl(43 78% 88%) 100%);
+      }
+
+      /* Sidebar: navy into teal. */
+      .sidebar-bg {
+        background: linear-gradient(170deg, hsl(var(--primary)) 0%, hsl(203 61% 20%) 60%, hsl(var(--teal)) 100%);
+      }
+
+      /* 88% opaque on purpose: cards sit on the gradient page background.
          Floating menus and popovers must NOT use this class; use an explicit
          opaque background instead. */
       .workspace-card {
@@ -278,9 +292,9 @@ const NAV: NavItem[] = [
     children: [
       { to: "/clients/owners", label: "Owners" },
       { to: "/clients", label: "Pets", end: true },
-      { to: "/clients/records", label: "Medical Records" },
     ],
   },
+  { to: "/clients/records", label: "Medical Records", icon: ClipboardList, group: 0 },
   { to: "/billing", label: "Billing", icon: Receipt, group: 1 },
   { to: "/services", label: "Services", icon: Scissors, group: 1 },
   {
@@ -320,8 +334,11 @@ function initials(name?: string | null) {
 }
 
 export default function AdminLayout({
-  children, title, subtitle, eyebrow, actions,
+  children, title, subtitle, eyebrow, actions, bare = false,
 }: {
+  /* bare: no top bar on desktop (the page draws its own header). Phones keep a
+     slim bar, because the menu button lives there. */
+  bare?: boolean;
   children: ReactNode;
   title?: string;
   subtitle?: string;
@@ -343,7 +360,7 @@ export default function AdminLayout({
 
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [sidebarFocused, setSidebarFocused] = useState(false);
-  const collapsed = !sidebarHovered && !sidebarFocused;
+  const collapsed = !sidebarHovered && !sidebarFocused && !profileOpen;
   const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
   /* Name tooltip beside an icon. It is drawn outside the scrolling list so
      the list cannot clip it. Only on desktop, only when collapsed. */
@@ -415,7 +432,7 @@ export default function AdminLayout({
           onBlurCapture={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSidebarFocused(false);
           }}
-          className={`fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col gap-4 border-r border-[hsl(var(--primary-foreground)/.16)] bg-[hsl(var(--primary))] px-3.5 py-4 text-[hsl(var(--primary-foreground))] transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:transition-[width] ${collapsed ? "lg:w-[64px]" : "lg:w-[208px]"} ${
+          className={`sidebar-bg fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col gap-4 border-r border-[hsl(var(--primary-foreground)/.16)] px-3.5 py-4 text-[hsl(var(--primary-foreground))] transition-transform duration-200 lg:static lg:z-auto lg:shrink-0 lg:translate-x-0 lg:transition-[width] ${collapsed ? "lg:w-[64px]" : "lg:w-[208px]"} ${
             mobileNavOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -536,15 +553,81 @@ export default function AdminLayout({
             ))}
           </nav>
 
+          {/* Signed-in person: bottom of the sidebar. The menu opens upward. */}
+          <div
+            ref={profileRef}
+            className="relative shrink-0 border-t border-[hsl(var(--primary-foreground)/.14)] pt-3"
+          >
+            {profileOpen && (
+              <div className="absolute bottom-full left-0 z-50 mb-2 w-full min-w-[224px] overflow-hidden rounded-[18px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] shadow-[0_18px_50px_-24px_hsl(220_45%_18%/.5)] lg:w-[248px]">
+                <div className="border-b border-[hsl(var(--border)/.7)] px-4 py-3">
+                  <p className="truncate text-[14px] font-bold">{displayName || "—"}</p>
+                  <p className="mt-0.5 truncate text-[12px] text-[hsl(var(--muted-foreground))]">{email}</p>
+                </div>
+                <div className="p-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setProfileOpen(false); setMobileNavOpen(false); navigate("/account"); }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
+                  >
+                    <User size={16} className="text-[hsl(var(--muted-foreground))]" />
+                    Manage account
+                  </button>
+                  <button
+                    onClick={() => { setProfileOpen(false); setMobileNavOpen(false); setShowChangePassword(true); }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
+                  >
+                    <KeyRound size={16} className="text-[hsl(var(--muted-foreground))]" />
+                    Change password
+                  </button>
+                  <div className="my-1.5 h-px bg-[hsl(var(--border)/.7)]" />
+                  <button
+                    onClick={() => { setProfileOpen(false); setMobileNavOpen(false); setShowLogoutConfirm(true); }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-[hsl(var(--destructive))] transition hover:bg-[hsl(var(--destructive)/.1)]"
+                  >
+                    <Power size={16} />
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setProfileOpen((v) => !v)}
+              aria-expanded={profileOpen}
+              aria-label={`Account menu${displayName ? `, ${displayName}` : ""}`}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-1.5 py-1.5 text-left transition hover:bg-[hsl(var(--primary-foreground)/.12)] ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""}`}
+            >
+              <span className="h-10 w-10 shrink-0 rounded-full border-2 border-[hsl(var(--accent))] p-[3px]">
+                <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--background))] text-[12px] font-bold text-[hsl(var(--primary))]">
+                  {avatarUrl
+                    ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    : initials(fullName)}
+                </span>
+              </span>
+              <span className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
+                <span className="block break-words text-[13px] font-bold leading-[17px]" title={displayName || undefined}>{displayName || "—"}</span>
+                <span className="block text-[12px] leading-4 text-[hsl(var(--primary-foreground)/.78)]">
+                  {role === "admin" ? "Administrator" : "Staff"}
+                </span>
+              </span>
+              <ChevronUp
+                size={16}
+                aria-hidden="true"
+                className={`shrink-0 transition-transform ${profileOpen ? "rotate-180" : ""} ${collapsed ? "lg:hidden" : ""}`}
+              />
+            </button>
+          </div>
         </aside>
 
         {/* Page Container */}
-        <main className="workspace-scroll relative min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="workspace-scroll app-bg relative min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="workspace-grid pointer-events-none absolute inset-x-0 top-0 h-[420px]" />
           <div className="relative">
 
-            <div className="sticky top-0 z-20 bg-[hsl(var(--primary))] shadow-[0_8px_20px_-16px_rgb(5_31_66/.55)]">
-            <header className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3.5 px-5 py-4 text-[hsl(var(--primary-foreground))] sm:px-8 lg:px-10 md:py-1.5">
+            <div className={`sticky top-0 z-20 bg-[hsl(var(--primary))] shadow-[0_8px_20px_-16px_rgb(5_31_66/.55)] lg:static lg:bg-transparent lg:shadow-none ${bare ? "lg:hidden" : ""}`}>
+            <div aria-hidden="true" className="hidden h-[6px] bg-gradient-to-r from-[hsl(var(--accent))] to-[hsl(var(--accent)/.3)] lg:block" />
+            <header className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3.5 px-5 py-4 text-[hsl(var(--primary-foreground))] sm:px-8 md:py-1.5 lg:items-start lg:px-10 lg:pb-5 lg:pt-8 lg:text-[hsl(var(--foreground))]">
               <button
                 onClick={() => setMobileNavOpen(true)}
                 aria-expanded={mobileNavOpen}
@@ -555,77 +638,21 @@ export default function AdminLayout({
               </button>
               <div className="min-w-0">
                 {title && (
-                  <h1 className="truncate text-[14px] font-semibold leading-tight">
-                    <span className="font-normal text-[hsl(var(--primary-foreground)/.72)]">Workspace › </span>{title}
+                  <h1 className="truncate text-[14px] font-semibold leading-tight lg:overflow-visible lg:text-[36px] lg:font-extrabold lg:leading-[1.15] lg:tracking-[-.03em] lg:[font-family:Fraunces,Georgia,serif] lg:text-[hsl(var(--primary))]">
+                    <span className="font-normal text-[hsl(var(--primary-foreground)/.72)] lg:hidden">Workspace › </span>{title}
                   </h1>
                 )}
-                {subtitle && <p className="text-[12px] text-[hsl(var(--primary-foreground)/.78)]">{subtitle}</p>}
+                {subtitle && (
+                  <p className="text-[12px] text-[hsl(var(--primary-foreground)/.78)] lg:mt-1.5 lg:text-[15px] lg:text-[hsl(var(--muted-foreground))]">
+                    {subtitle}
+                  </p>
+                )}
               </div>
               <div className="flex-1" />
-              <div className="flex shrink-0 items-center gap-2.5">
+              <div className="flex shrink-0 items-center gap-2.5 lg:gap-3">
                 {actions}
-                <div className="flex h-10 items-center px-1.5 [&_button]:text-[hsl(var(--primary-foreground))]">
+                <div className="flex h-10 items-center px-1.5 lg:h-11 lg:px-0">
                   <NotificationBell />
-                </div>
-                <div ref={profileRef} className="relative">
-                  {profileOpen && (
-                    <div className="absolute right-0 top-full z-50 mt-2 w-[min(280px,calc(100vw-2rem))] overflow-hidden rounded-[18px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] shadow-[0_18px_50px_-24px_hsl(220_45%_18%/.5)]">
-                      <div className="border-b border-[hsl(var(--border)/.7)] px-4 py-3">
-                        <p className="truncate text-[14px] font-bold">{displayName || "—"}</p>
-                        <p className="mt-0.5 truncate text-[12px] text-[hsl(var(--muted-foreground))]">{email}</p>
-                      </div>
-                      <div className="p-1.5">
-                        <button
-                          type="button"
-                          onClick={() => { setProfileOpen(false); navigate("/account"); }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
-                        >
-                          <User size={16} className="text-[hsl(var(--muted-foreground))]" />
-                          Manage account
-                        </button>
-                        <button
-                          onClick={() => { setProfileOpen(false); setShowChangePassword(true); }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold transition hover:bg-[hsl(var(--muted))]"
-                        >
-                          <KeyRound size={16} className="text-[hsl(var(--muted-foreground))]" />
-                          Change password
-                        </button>
-                        <div className="my-1.5 h-px bg-[hsl(var(--border)/.7)]" />
-                        <button
-                          onClick={() => { setProfileOpen(false); setShowLogoutConfirm(true); }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-semibold text-[hsl(var(--destructive))] transition hover:bg-[hsl(var(--destructive)/.1)]"
-                        >
-                          <Power size={16} />
-                          Sign out
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setProfileOpen((v) => !v)}
-                    aria-expanded={profileOpen}
-                    aria-label={`Account menu${displayName ? `, ${displayName}` : ""}`}
-                    className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-left transition hover:bg-[hsl(var(--primary-foreground)/.12)]"
-                  >
-                    <span className="h-10 w-10 shrink-0 rounded-full border-2 border-[hsl(var(--accent))] p-[3px]">
-                      <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--background))] text-[12px] font-bold text-[hsl(var(--primary))]">
-                        {avatarUrl
-                          ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                          : initials(fullName)}
-                      </span>
-                    </span>
-                    <span className="hidden min-w-0 sm:block">
-                      <span className="block max-w-[160px] truncate text-[13px] font-bold leading-[18px]">{displayName || "—"}</span>
-                      <span className="block text-[12px] leading-4 text-[hsl(var(--primary-foreground)/.78)]">
-                        {role === "admin" ? "Administrator" : "Staff"}
-                      </span>
-                    </span>
-                    <ChevronUp
-                      size={16}
-                      className={`shrink-0 transition-transform ${profileOpen ? "" : "rotate-180"}`}
-                    />
-                  </button>
                 </div>
               </div>
             </header>

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
+import { NotificationBell } from "@/components/NotificationBell";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchStaffDirectory, staffDisplayName, type StaffOption } from "@/api/appointments";
@@ -8,7 +9,8 @@ import { RangePicker, clinicDay, clinicNow, clinicToday, daysBetween, fmtDisplay
 // panes switched on. Same API as "xlsx". Install: npm i xlsx-js-style
 import * as XLSX from "xlsx-js-style";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Check, ChevronDown, FileSpreadsheet, Loader2, Search, TriangleAlert, WalletCards, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ClipboardList, FileSpreadsheet, Loader2, Receipt, Search, TriangleAlert, WalletCards, X } from "lucide-react";
 
 /* The stat cards, toolbar fields, table, status pill and pager below are the
    same ones the Appointments screen uses, so the two screens look identical.
@@ -189,7 +191,7 @@ function invoiceInPeriod(inv: InvoiceRow, bounds: Bounds) {
 
 /* ── Staff names, with their title (Dr., Mr., Mrs., ...) ──
    A staff member's name is shown with their title wherever it appears: the
-   "Attended by" line, the Staff column, the Excel export and the "Received by ..." under
+   "Attended by" line, the Attending staff column, the Excel export and the "Received by ..." under
    the Paid status. The title comes from the staff record's `title` field. If
    the display name already starts with it, it isn't added twice. */
 function formatStaffName(s: StaffOption): string {
@@ -368,7 +370,7 @@ interface CompletedVisit {
   client_name: string | null;
 }
 
-/* Every completed visit, whatever its date. The "Not billed" card is a
+/* Every completed visit, whatever its date. The "Unbilled visits" card is a
    backlog, not a period figure: a visit nobody charged is still unbilled
    next week, so it must not drop off when the period moves on. The card
    removes the visits that have an invoice (already loaded above), then
@@ -397,8 +399,8 @@ function exportSpreadsheet(
   rows: InvoiceRow[], rangeLabel: string, staffById: Record<string, StaffOption>,
 ) {
   const header = [
-    "Invoice", "Patient", "Owner", "Service", "Visit date", "Visit time",
-    "Staff assigned", "Date raised", "Total", "Status", "Date settled",
+    "Invoice", "Pet", "Owner", "Services", "Visit date", "Visit time",
+    "Attending staff", "Date raised", "Total", "Status", "Date settled",
   ];
 
   const body = rows.map((i) => [
@@ -491,28 +493,23 @@ function exportSpreadsheet(
 
 const PAGE_SIZE = 10;
 
-/* Visit date & time, Patient, Owner, Service & staff, Total (with the invoice
-   number under it), Status, Action. The fixed columns are kept narrow so the
-   Service column gets the space and the whole table fits a normal desktop
-   window without scrolling sideways. Status is wide enough for "Received by
-   ..." to wrap onto a second line rather than being cut off. The table's
+/* Visit time, Pet, Owner, Services, Attending staff, Total (with the invoice
+   number under it), Status, Action. Rows are grouped under a date band, so
+   the date isn't repeated in every row. The fixed columns are kept narrow so
+   the Services column gets the space. Status is wide enough for "Received
+   by ..." to wrap onto a second line rather than being cut off. The table's
    minimum width is TABLE_MIN: below that it scrolls as one piece. */
-const ROW_COLS = "lg:grid-cols-[104px_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_112px_168px_72px]";
+const ROW_COLS = "lg:grid-cols-[76px_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,.95fr)_104px_148px_64px]";
 const TABLE_MIN = "lg:min-w-[1040px]";
 
-/* Same look as the Dashboard and Appointments screens: flush full-width
-   panels separated by 1px lines, small sentence-case table headings,
-   10px-radius controls and a 40px toolbar row. */
-const PAGE_WRAP = "w-full pb-8";
-const CARD =
-  "rounded-[10px] border border-[hsl(var(--border))] bg-white shadow-[0_1px_2px_rgb(15_36_71/.04)]";
-const FILTER_PANEL =
-  "flex flex-col gap-4 border-b border-[hsl(var(--border))] bg-white px-6 py-4";
+/* Same theme as AdminLayout: shared workspace cards, a solid navy table
+   header with a gold underline, and pale date bands. The page background
+   and gradient come from AdminLayout. */
+const FILTER_PANEL = "mt-6 flex flex-col gap-4";
 /* PANEL clips row content; the filter panel does not, so it can hold pickers. */
-const PANEL =
-  "overflow-hidden border-b border-[hsl(var(--border))] bg-white";
+const PANEL = "workspace-card mt-5 overflow-hidden rounded-2xl";
 const TABLE_HEAD =
-  "hidden gap-x-6 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted))] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
+  "hidden items-center gap-x-4 border-b-[3px] border-[hsl(var(--accent))] bg-[hsl(var(--primary))] px-4 py-3.5 text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--primary-foreground))] lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
 const SEG_TRACK =
   "inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-[hsl(var(--muted))] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
@@ -525,7 +522,7 @@ const segTab = (active: boolean) =>
 /* Toolbar buttons: 40px high, 10px radius. */
 const CTL_BASE =
   `inline-flex h-10 items-center justify-center rounded-[10px] text-[14px] font-bold ${FOCUS_RING}`;
-const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-white text-[hsl(var(--primary))]";
+const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))]";
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
   `h-10 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-30 ${FOCUS_RING}`;
@@ -544,24 +541,26 @@ function fmtPhone(p?: string | null) {
   return m ? `+63 ${m[1]} ${m[2]} ${m[3]}` : p;
 }
 
-/* Long service names break onto two lines, the same as in Appointments. */
-function serviceLines(service?: string | null) {
-  const label = (service || "").replace(/\s+/g, " ").trim();
-  const lineBreaks: Record<string, string[]> = {
-    "confinement & emergency care": ["Confinement &", "Emergency Care"],
-    "veterinary check-ups": ["Veterinary", "Check-ups"],
-    "veterinary check-ups and consultations": ["Veterinary", "Check-ups"],
-    "minor & major surgeries": ["Minor & Major", "Surgeries"],
-    "vaccination & deworming": ["Vaccination &", "Deworming"],
-  };
-  return lineBreaks[label.toLowerCase()] ?? [label];
+/* A comma separates services; an "&" stays inside one service's name
+   ("Vaccination & Deworming" is a single service). Shown joined with ", ",
+   as on the Appointments screen. */
+function serviceList(service?: string | null): string[] {
+  return (service || "")
+    .split(",")
+    .map((s) => s.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
 }
+
+/* Rows are grouped under their visit date. */
+const visitKey = (iso?: string | null) => (iso ? iso.slice(0, 10) : "");
+const visitDayLabel = (iso?: string | null) =>
+  iso ? safeDate(iso, { weekday: "long", month: "long", day: "numeric" }) : "No visit date";
 
 function SearchField({
   label, value, onChange, className = "",
 }: { label: string; value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <label className={`flex h-10 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
+    <label className={`flex h-10 items-center gap-2 rounded-[10px] border border-[hsl(var(--input))] bg-[hsl(var(--card))] px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--accent)/.4)] ${className}`}>
       <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
       <input
         type="search"
@@ -587,7 +586,7 @@ function SelectField({
         value={value}
         onChange={onChange}
         aria-label={label}
-        className={`h-10 w-full appearance-none rounded-[10px] border border-[hsl(var(--card-border))] bg-white pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--accent))] ${FOCUS_RING}`}
+        className={`h-10 w-full appearance-none rounded-[10px] border border-[hsl(var(--input))] bg-[hsl(var(--card))] pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--primary))] ${FOCUS_RING}`}
       >
         {children}
       </select>
@@ -597,29 +596,36 @@ function SelectField({
 }
 
 function StatCard({
-  label, value, caption, valueClass, className = "", onClick,
+  label, value, caption, icon: Icon, valueClass, className = "", onClick,
 }: {
-  label: string; value: string | number; caption: string; valueClass?: string; className?: string;
-  onClick?: () => void;
+  label: string; value: string | number; caption: string; icon: LucideIcon;
+  valueClass?: string; className?: string; onClick?: () => void;
 }) {
   const Tag: any = onClick ? "button" : "div";
+  const text = String(value);
   return (
     <Tag
       type={onClick ? "button" : undefined}
       onClick={onClick}
-      className={`block bg-white px-6 py-5 text-left ${
-        onClick ? `cursor-pointer transition hover:bg-[hsl(var(--muted)/.5)] ${FOCUS_RING}` : ""
+      className={`workspace-card flex min-w-0 flex-col gap-2 rounded-2xl p-5 text-left sm:p-6 ${
+        onClick ? `cursor-pointer transition hover:bg-[hsl(var(--muted)/.45)] ${FOCUS_RING}` : ""
       } ${className}`}
     >
-      <span className="block break-words text-[13px] font-semibold leading-snug text-[hsl(var(--muted-foreground))]">{label}</span>
+      <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">
+        <span className="min-w-0 break-words leading-snug">{label}</span>
+        <Icon size={16} aria-hidden="true" className="shrink-0 text-[hsl(var(--muted-foreground)/.7)]" />
+      </span>
       <span
-        className={`mt-1.5 block break-words text-[32px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
-          valueClass ?? "text-[hsl(var(--foreground))]"
-        }`}
+        className={`block min-w-0 break-words font-bold leading-[1.1] tracking-[-.02em] tabular-nums ${
+          text.length > 9 ? "text-[24px]" : text.length > 7 ? "text-[28px]" : "text-[32px]"
+        } ${valueClass ?? "text-[hsl(var(--foreground))]"}`}
       >
         {value}
       </span>
-      <span className="mt-0.5 block break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{caption || "\u00A0"}</span>
+      <span className="flex min-w-0 items-start gap-0.5 text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">
+        <span className="min-w-0 break-words">{caption || "\u00A0"}</span>
+        {onClick && <ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" className="mt-0.5 shrink-0" />}
+      </span>
     </Tag>
   );
 }
@@ -805,10 +811,6 @@ export default function Billing() {
   // Still open: the period includes today, so the numbers aren't final yet.
   const stillOpen = endDate >= today;
 
-  const periodLabel = range === "Custom"
-    ? `${safeDate(customFrom, { month: "short", day: "numeric" })} – ${safeDate(customTo, { month: "short", day: "numeric", year: "numeric" })}`
-    : range;
-
   const serviceOptions = useMemo(
     () => [...new Set(invoices.map((i) => i.service).filter((s) => s && s !== "—"))].sort(),
     [invoices]
@@ -834,27 +836,33 @@ export default function Billing() {
 
   /* A visit is billed once it has an invoice with an amount. An invoice of
      ₱0 (completed without charging, price still to be set) doesn't count, so
-     those visits stay in "Not billed" until an amount is entered. */
+     those visits stay in "Unbilled visits" until an amount is entered. */
   const billedAppointmentIds = useMemo(
     () => new Set(invoices.filter(hasAmount).map((i) => i.appointment_id).filter(Boolean)),
     [invoices]
   );
 
   /* Every card follows the Period and Service filters (search only narrows
-     the table). */
+     the table), except Unbilled visits, which is a backlog. */
   const stats = useMemo(() => {
     const inService = (s: string | null) => !serviceFiltered || s === activeService;
     const scoped = invoices.filter((i) => inService(i.service));
     const payments = scoped.flatMap((i) => i.payments.filter((p) => p.amount > 0 && dayInBounds(p.paid_at, bounds)));
     const settled = scoped.filter((i) => payStatus(i) !== "noamount" && dayInBounds(i.paid_at, bounds));
+    // Unpaid and partly paid invoices in the period: what is still owed.
+    const open = scoped.filter(
+      (i) => invoiceInPeriod(i, bounds) && ["unpaid", "partial"].includes(payStatus(i)),
+    );
     return {
       received: payments.reduce((s, p) => s + p.amount, 0),
       paymentCount: payments.length,
       settledCount: settled.length,
+      outstanding: open.reduce((s, i) => s + Math.max(0, i.total - paidAmount(i)), 0),
+      openCount: open.length,
     };
   }, [invoices, bounds, serviceFiltered, activeService]);
 
-  /* The "Not billed" backlog, oldest first. Two kinds, any date:
+  /* The "Unbilled visits" backlog, oldest first. Two kinds, any date:
      - a completed visit with no invoice at all (nobody billed it)
      - a visit completed at ₱0 (the invoice exists but has no amount)
      The Service filter applies; the Period and the search box don't. */
@@ -904,43 +912,78 @@ export default function Billing() {
     );
   }, [inScope, query]);
 
+  /* Newest visit first, later time first within a day, so rows group under
+     their visit date. */
+  const ordered = useMemo(
+    () => [...visible].sort((a, b) =>
+      visitKey(b.requested_date).localeCompare(visitKey(a.requested_date)) ||
+      timeToMinutes(b.scheduled_time) - timeToMinutes(a.scheduled_time)),
+    [visible],
+  );
+  /* What was invoiced on each visit date, shown on the date band. */
+  const dayTotals = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const i of visible) m.set(visitKey(i.requested_date), (m.get(visitKey(i.requested_date)) ?? 0) + i.total);
+    return m;
+  }, [visible]);
+
   const hasFilters = !!query || serviceFiltered;
   const clearFilters = () => { setQuery(""); setService(ALL_SERVICES); setPage(1); };
 
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pageRows = visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageRows = ordered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   // Until the invoices have loaded (or if they failed), the figures show a dash, not a wrong zero.
   const noData = isLoading || isError;
 
   return (
-    <AdminLayout title="Billing" eyebrow="Invoices and payments">
-      <div className={PAGE_WRAP}>
+    <AdminLayout bare>
+      <div className="text-[hsl(var(--foreground))]">
+        <div className="mx-auto w-full max-w-[1440px] px-5 pb-12 pt-8 sm:px-8 lg:px-10">
 
-        {/* ── Figures: what came in, what is closed, and what is still unbilled ── */}
-        <div className="grid grid-cols-1 gap-px border-b border-[hsl(var(--border))] bg-[hsl(var(--border))] sm:grid-cols-3">
+        {/* ── Header ── */}
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="display-face text-[36px] font-extrabold leading-[1.15] text-[hsl(var(--primary))]">Billing</h1>
+            <p className="mt-1.5 text-[15px] text-[hsl(var(--muted-foreground))]">Invoices and payments</p>
+          </div>
+          {/* Desktop: the bell sits in the title lane. Phones have it in the slim top bar. */}
+          <div className="hidden shrink-0 lg:block">
+            <NotificationBell />
+          </div>
+        </header>
+
+        {/* ── Figures: what came in, what is still owed, and what is unbilled ── */}
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatCard
-            label="Received"
+            label="Collected"
+            icon={WalletCards}
             valueClass="text-[hsl(145_42%_27%)]"
             value={noData ? "—" : pesoShort(stats.received)}
-            caption={noData ? "" : `${stats.paymentCount} payment${stats.paymentCount === 1 ? "" : "s"}`}
+            caption={noData ? "" : `${stats.settledCount} paid invoice${stats.settledCount === 1 ? "" : "s"}`}
           />
           <StatCard
-            label="Paid invoices"
-            valueClass="text-[hsl(205_48%_32%)]"
-            value={noData ? "—" : stats.settledCount}
-            caption="Fully paid and closed"
+            label="Outstanding balance"
+            icon={Receipt}
+            valueClass={!noData && stats.outstanding > 0 ? "text-[hsl(40_55%_30%)]" : undefined}
+            value={noData ? "—" : pesoShort(stats.outstanding)}
+            caption={
+              noData ? "" : stats.openCount === 0
+                ? "No unpaid balances"
+                : `${stats.openCount} unpaid invoice${stats.openCount === 1 ? "" : "s"}`
+            }
           />
           <StatCard
-            label="Not billed"
+            label="Unbilled visits"
+            icon={ClipboardList}
             value={visitsLoading || noData || visitsError ? "—" : notBilledList.length}
             caption={
               visitsError
                 ? "Couldn\u2019t load"
                 : notBilledList.length > 0
-                  ? "Completed visits · tap to review"
-                  : "Completed visits · all caught up"
+                  ? "Tap to review"
+                  : "All completed visits invoiced"
             }
             valueClass={!visitsError && notBilledList.length > 0 ? "text-[hsl(40_55%_30%)]" : undefined}
             className={!visitsError && notBilledList.length > 0 ? "!bg-[hsl(40_80%_93%)] hover:!bg-[hsl(40_80%_90%)]" : ""}
@@ -995,7 +1038,7 @@ export default function Billing() {
         {/* ── Toolbar: same fields and button shape as Appointments ── */}
         <div className="flex flex-wrap items-center gap-3">
           <SearchField
-            label="Search invoice, patient or owner"
+            label="Search invoice, pet or owner"
             value={query}
             onChange={(v) => { setQuery(v); setPage(1); }}
             className="min-w-[170px] flex-1 basis-[170px]"
@@ -1010,26 +1053,26 @@ export default function Billing() {
             {serviceOptions.map((s) => <option key={s}>{s}</option>)}
           </SelectField>
           <button
-            onClick={() => exportSpreadsheet(visible, `${startDate}_to_${endDate}`, staffById)}
+            onClick={() => exportSpreadsheet(ordered, `${startDate}_to_${endDate}`, staffById)}
             disabled={isError || visible.length === 0}
             title="Download the invoices currently shown as an Excel file"
             className={`${CTL_BASE} ${CTL_FIELD} shrink-0 gap-2 px-5 transition hover:bg-[hsl(var(--muted))] disabled:opacity-50`}
           >
             <FileSpreadsheet size={16} aria-hidden="true" />
-            Export Excel
+            Export to Excel
           </button>
         </div>
         </div>
 
         {/* ── Table ── */}
         <div className={PANEL}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border)/.72)] bg-[hsl(var(--muted)/.35)] px-6 py-3">
-            <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
-              {hasFilters
-                ? `${visible.length} of ${inPeriod.length} shown`
-                : `${visible.length} invoice${visible.length === 1 ? "" : "s"} raised or paid · ${periodLabel}`}
-            </p>
-            {hasFilters && (
+          {/* Only shown while a search or service filter is on. The period and the
+              invoice count are already shown above and in the pager. */}
+          {hasFilters && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--card-border))] bg-[hsl(var(--muted))] px-4 py-3">
+              <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
+                {visible.length} of {inPeriod.length} shown
+              </p>
               <button
                 type="button"
                 onClick={clearFilters}
@@ -1037,16 +1080,17 @@ export default function Billing() {
               >
                 Clear filters
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {/* The header and rows scroll sideways together on a narrow desktop
               window, so the columns never squeeze into each other. */}
           <div className="overflow-x-auto">
           <div className={`${TABLE_HEAD} ${TABLE_MIN} ${ROW_COLS}`}>
-            <span title="The date and time of the visit">Visit</span>
-            <span>Patient</span>
+            <span title="The time of the visit">Visit time</span>
+            <span>Pet</span>
             <span>Owner</span>
-            <span>Service &amp; staff</span>
+            <span>Services</span>
+            <span>Attending staff</span>
             <span className="text-right lg:pr-3">Total</span>
             <span>Status</span>
             <span className="text-right">Action</span>
@@ -1092,104 +1136,116 @@ export default function Billing() {
               )}
             </div>
           ) : (
-            pageRows.map((inv) => {
+            pageRows.map((inv, idx) => {
               const staff = assignedStaffLines(inv, staffById);
               const status = payStatus(inv);
               const profile = inv.pet_id ? petProfiles[inv.pet_id] : undefined;
               const ownerPhone = profile?.owner_id ? ownerPhones[profile.owner_id] : null;
               // Everyone who collected a payment, with their title (Dr., Mr., Mrs., ...).
               const by = [...new Set(inv.payments.map((p) => collectorName(p.recorded_by, staffById)).filter(Boolean))].join(", ");
+              const newDay = idx === 0 || visitKey(pageRows[idx - 1].requested_date) !== visitKey(inv.requested_date);
               return (
-                <div
-                  key={inv.id}
-                  className={`grid gap-3 lg:gap-x-6 border-b border-[hsl(var(--border)/.55)] px-6 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.35)] ${TABLE_MIN} lg:items-center ${ROW_COLS}`}
-                >
-                  <div className="flex items-center justify-between lg:block">
-                    <div>
-                      <p className="text-[12px] font-bold leading-4 text-[hsl(var(--muted-foreground))]">
-                        {safeDate(inv.requested_date, { weekday: "short", month: "short", day: "numeric" })}
-                      </p>
-                      <p className="text-[15px] font-bold leading-5 tabular-nums">{inv.scheduled_time ? fmtSlot(inv.scheduled_time) : "—"}</p>
+                <Fragment key={inv.id}>
+                  {newDay && (
+                    <div className={`flex flex-wrap items-baseline gap-x-2 border-b border-[hsl(var(--card-border))] bg-[hsl(var(--muted))] px-4 py-2 text-[13px] ${TABLE_MIN}`}>
+                      <strong className="font-bold text-[hsl(var(--primary))]">{visitDayLabel(inv.requested_date)}</strong>
+                      {visitKey(inv.requested_date) === today && (
+                        <span className="rounded-md bg-[hsl(var(--primary))] px-1.5 py-px text-[11px] font-bold text-[hsl(var(--primary-foreground))]">Today</span>
+                      )}
+                      <span className="text-[hsl(var(--muted-foreground))]">
+                        · Invoiced {peso(dayTotals.get(visitKey(inv.requested_date)) ?? 0)}
+                      </span>
                     </div>
-                    <span className="lg:hidden"><StatusPill status={status} /></span>
-                  </div>
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[hsl(var(--primary))]">
-                      {inv.pet_id && petPhotos[inv.pet_id] ? (
-                        <img src={petPhotos[inv.pet_id]} alt="" className="h-full w-full object-cover" />
+                  )}
+                  {/* items-start: every column's first line lines up, even when Services runs to several lines. */}
+                  <div
+                    className={`grid gap-3 gap-x-4 border-b border-[hsl(var(--card-border))] px-4 py-3.5 transition last:border-0 hover:bg-[hsl(var(--muted)/.5)] ${TABLE_MIN} lg:items-start ${ROW_COLS}`}
+                  >
+                    <div className="flex items-center justify-between lg:block lg:pt-[3px]">
+                      <p className="text-[15px] font-bold leading-5 tabular-nums">{inv.scheduled_time ? fmtSlot(inv.scheduled_time) : "—"}</p>
+                      <span className="lg:hidden"><StatusPill status={status} /></span>
+                    </div>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[hsl(var(--primary))]">
+                        {inv.pet_id && petPhotos[inv.pet_id] ? (
+                          <img src={petPhotos[inv.pet_id]} alt="" className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-[hsl(var(--secondary))] text-[14px] font-extrabold text-[hsl(var(--primary))]">
+                            {inv.pet_name === "—" ? "—" : inv.pet_name.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="break-words text-[14px] font-bold leading-snug">{inv.pet_name}</p>
+                        <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{patientMeta(inv, profile)}</p>
+                      </div>
+                    </div>
+                    <div className="min-w-0 lg:pt-[3px]">
+                      <p className="break-words text-[14px] font-bold leading-snug" title={titleCase(inv.client_name)}>{titleCase(inv.client_name)}</p>
+                      <p className="truncate whitespace-nowrap text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={fmtPhone(ownerPhone)}>{fmtPhone(ownerPhone)}</p>
+                    </div>
+                    {/* Services on one line of text, separated by commas, as on Appointments. */}
+                    <p className="min-w-0 break-words text-[14px] font-bold leading-snug lg:pt-[3px]" title={inv.service}>
+                      {serviceList(inv.service).join(", ") || "—"}
+                    </p>
+                    <div className="min-w-0 lg:pt-[3px]">
+                      {staff ? (
+                        <>
+                          <p title={staff.name} className="break-words text-[14px] leading-snug">{staff.name}</p>
+                          {staff.role && (
+                            <p title={staff.role} className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{staff.role}</p>
+                          )}
+                        </>
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-[hsl(43_85%_93%)] text-[14px] font-extrabold text-[hsl(var(--primary))]">
-                          {inv.pet_name === "—" ? "—" : inv.pet_name.slice(0, 1).toUpperCase()}
-                        </div>
+                        <p title="No staff assigned" className="text-[14px] font-bold leading-snug text-[hsl(40_55%_30%)]">Unassigned</p>
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <p className="break-words text-[14px] font-bold leading-snug">{inv.pet_name}</p>
-                      <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{patientMeta(inv, profile)}</p>
+
+                    {/* ── Total: unchanged from the original ── */}
+                    <div className="lg:pr-3 lg:pt-[3px] lg:text-right">
+                      <p className="text-[14px] font-bold tabular-nums">{peso(inv.total)}</p>
+                      <p className="mt-0.5 text-[12px] font-medium leading-4 tracking-[.02em] text-[hsl(var(--muted-foreground))] tabular-nums">
+                        #{inv.id.slice(0, 6).toUpperCase()}
+                      </p>
+                    </div>
+
+                    {/* ── Status: unchanged from the original ── */}
+                    <div className="hidden min-w-0 lg:block">
+                      <StatusPill status={status} />
+                      {status === "noamount" ? (
+                        <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
+                          Amount not entered
+                        </p>
+                      ) : status !== "paid" && (
+                        <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
+                          Balance {peso(Math.max(0, inv.total - paidAmount(inv)))}
+                        </p>
+                      )}
+                      {by && (
+                        <p className="mt-1 break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={`Received by ${by}`}>
+                          Received by<br /><strong className="font-semibold text-[hsl(var(--foreground))]">{by}</strong>
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex justify-end lg:-mt-1">
+                      <button
+                        onClick={() => setSelected(inv)}
+                        aria-label={`View invoice for ${inv.pet_name}`}
+                        className={`flex h-9 items-center justify-center rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
+                      >
+                        View
+                      </button>
                     </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="break-words text-[14px] font-bold leading-snug" title={titleCase(inv.client_name)}>{titleCase(inv.client_name)}</p>
-                    <p className="truncate whitespace-nowrap text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={fmtPhone(ownerPhone)}>{fmtPhone(ownerPhone)}</p>
-                  </div>
-                  <div className="min-w-0">
-                    {/* The service name may use two lines; the full text shows on hover. */}
-                    <p className="break-words text-[14px] font-bold leading-snug" title={inv.service}>
-                      {serviceLines(inv.service).map((line) => (
-                        <span key={line} className="block">{line}</span>
-                      ))}
-                    </p>
-                    {staff ? (
-                      <>
-                        <p title={staff.name} className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{staff.name}</p>
-                        {staff.role && (
-                          <p title={staff.role} className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{staff.role}</p>
-                        )}
-                      </>
-                    ) : (
-                      <p title="No staff assigned" className="text-[12.5px] font-bold leading-snug text-[hsl(40_55%_30%)]">Unassigned</p>
-                    )}
-                  </div>
-                  <div className="lg:pr-3 lg:text-right">
-                    <p className="text-[14px] font-bold tabular-nums">{peso(inv.total)}</p>
-                    <p className="mt-0.5 text-[12px] font-medium leading-4 tracking-[.02em] text-[hsl(var(--muted-foreground))] tabular-nums">
-                      #{inv.id.slice(0, 6).toUpperCase()}
-                    </p>
-                  </div>
-                  <div className="hidden min-w-0 lg:block">
-                    <StatusPill status={status} />
-                    {status === "noamount" ? (
-                      <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
-                        Amount not entered
-                      </p>
-                    ) : status !== "paid" && (
-                      <p className="mt-1 break-words text-[12.5px] font-medium leading-snug text-[hsl(40_55%_30%)]">
-                        Balance {peso(Math.max(0, inv.total - paidAmount(inv)))}
-                      </p>
-                    )}
-                    {by && (
-                      <p className="mt-1 break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]" title={`Received by ${by}`}>
-                        Received by<br /><strong className="font-semibold text-[hsl(var(--foreground))]">{by}</strong>
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      onClick={() => setSelected(inv)}
-                      aria-label={`View invoice for ${inv.pet_name}`}
-                      className={`flex h-9 items-center justify-center rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-                    >
-                      View
-                    </button>
-                  </div>
-                </div>
+                </Fragment>
               );
             })
           )}
           </div>
 
           {visible.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border)/.7)] px-6 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--card-border))] px-4 py-3.5">
               <p className="text-[14px] text-[hsl(var(--muted-foreground))]">
                 Showing <strong className="text-[hsl(var(--foreground))]">
                   {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, visible.length)}
@@ -1214,6 +1270,7 @@ export default function Billing() {
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
       {notBilledOpen && (
@@ -1259,7 +1316,7 @@ function NotBilledDialog({
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-h-[85vh] w-[min(720px,calc(100vw-2rem))] max-w-none overflow-y-auto">
-        <DialogTitle className="text-[22px] font-bold">Not billed</DialogTitle>
+        <DialogTitle className="text-[22px] font-bold">Unbilled visits</DialogTitle>
         <p className="text-[15px] text-[hsl(var(--muted-foreground))]">
           Completed visits with no invoice or no amount, from any date. To add the amount, open the
           visit in Appointments and choose Manage, then Enter amount.

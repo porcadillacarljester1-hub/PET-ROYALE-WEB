@@ -13,6 +13,7 @@ import type { ClientWithPets } from "@/types";
 import * as XLSX from "xlsx-js-style";
 import { useAdminStore } from "@/store/adminStore";
 import PatientChartDialog from "@/components/PatientChartDialog";
+import MedicalRecordsWorkspace from "@/components/MedicalRecordsWorkspace";
 import {
   X, Loader2, Check, Clock3, AlertTriangle,
   Trash2, ChevronDown, Plus,
@@ -35,19 +36,23 @@ const BOOK_ROUTE = "/appointments";
 const PAGE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
 const CARD =
   "rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] shadow-[0_1px_2px_rgb(15_36_71/.05),0_4px_16px_rgb(15_36_71/.05)]";
-/* PANEL clips row content; CARD does not, so a toolbar card can hold pickers. */
-const PANEL =
-  "-mx-5 overflow-hidden rounded-none border border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10";
+/* The table sits in one rounded card (14px, tan border, soft shadow); the tabs,
+   toolbar and paging are separate rows around it, as in the design. */
+const CARD_TABLE =
+  "overflow-hidden rounded-[14px] border border-[#E6D9B8] bg-white shadow-[0_4px_16px_rgb(15_36_71/.06)]";
 const TABLE_HEAD =
-  "hidden gap-4 border-b border-[hsl(var(--border))] bg-[hsl(var(--muted)/.45)] px-6 py-3 text-[13px] font-semibold text-[hsl(var(--muted-foreground))] lg:grid";
+  "hidden gap-4 border-b-2 border-[hsl(43_75%_52%)] bg-gradient-to-b from-[#1E3F7F] to-[#0F2A5C] px-6 py-3.5 text-[12.5px] font-bold uppercase tracking-[.06em] text-white lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
-/* Toolbar buttons: 40px high, 10px radius. */
+/* Toolbar buttons: 44px high, 14px radius. */
 const CTL_BASE =
-  `inline-flex h-10 items-center justify-center rounded-[10px] text-[14px] font-bold ${FOCUS_RING}`;
-const CTL_FIELD = "border-[1.5px] border-[hsl(var(--primary))] bg-white text-[hsl(var(--primary))]";
+  `inline-flex h-11 items-center justify-center rounded-[14px] text-[15px] font-bold ${FOCUS_RING}`;
+/* Navy primary button with the soft navy shadow (+ Add owner / + Add pet). */
+const BTN_PRIMARY =
+  `inline-flex h-11 shrink-0 items-center justify-center rounded-[14px] bg-[#0F2A5C] px-[22px] text-[15px] font-bold text-white shadow-[0_6px_14px_rgb(15_42_92/.25)] transition hover:bg-[#1E3F7F] ${FOCUS_RING}`;
+const CTL_FIELD = "border-[1.5px] border-[#0F2447] bg-white text-[#0F2447]";
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
-  `h-10 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-30 ${FOCUS_RING}`;
+  `h-10 rounded-full border-[1.5px] border-[#0F2447] px-5 text-[14px] font-bold text-[#0F2447] transition hover:bg-[#FBF1D8] disabled:opacity-35 ${FOCUS_RING}`;
 
 /* Capitalizes the first letter of each word without touching the rest,
    so "dos" becomes "Dos" and "McDonald" stays "McDonald". */
@@ -57,7 +62,7 @@ function SearchField({
   label, value, onChange, className = "",
 }: { label: string; value: string; onChange: (v: string) => void; className?: string }) {
   return (
-    <label className={`flex h-10 items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] ${className}`}>
+    <label className={`flex h-11 items-center gap-2 rounded-[14px] border border-[#E0CFA4] bg-[#FFFCF3] px-4 focus-within:border-[#0F2A5C] focus-within:ring-2 focus-within:ring-[#0F2A5C]/15 ${className}`}>
       <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
       <input
         type="search"
@@ -65,7 +70,7 @@ function SearchField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={label}
         aria-label={label}
-        className="min-w-0 flex-1 bg-transparent text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
+        className="min-w-0 flex-1 bg-transparent text-[15px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
       />
     </label>
   );
@@ -83,7 +88,7 @@ function SelectField({
         value={value}
         onChange={onChange}
         aria-label={label}
-        className={`h-10 w-full appearance-none rounded-[10px] border border-[hsl(var(--card-border))] bg-white pl-3 pr-9 text-[14px] font-semibold transition focus:border-[hsl(var(--accent))] ${FOCUS_RING}`}
+        className={`h-11 w-full appearance-none rounded-[14px] border border-[#E0CFA4] bg-[#FFFCF3] pl-3.5 pr-9 text-[15px] font-medium text-[#0F2447] transition focus:border-[#0F2A5C] ${FOCUS_RING}`}
       >
         {children}
       </select>
@@ -135,10 +140,10 @@ function RingAvatar({
    Patient gets the most room because its line (species, age, sex) is the
    longest; the Pets column is wide enough for two avatars and the count. */
 /* The Action column holds two buttons: Record and Book visit. */
-const PATIENT_COLS = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_236px]";
-const RECORD_COLS = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,1fr)_180px]";
-const OWNER_COLS = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_96px_minmax(0,1fr)_96px]";
-const EMPTY_OWNER_COLS = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_84px_100px]";
+/* Pets: name, species, breed, age, sex, neutered/spayed, owner, View. */
+const PATIENT_COLS = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,.8fr)_minmax(0,1fr)_minmax(0,.6fr)_minmax(0,.7fr)_minmax(0,1fr)_minmax(0,1.2fr)_56px]";
+/* Owners: name, phone, FB Messenger, address, email, View. */
+const OWNER_COLS = "lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1.4fr)_56px]";
 const PET_ROW_COLS = "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_236px]";
 
 /* requested_date can be null on older rows, and `new Date(null +
@@ -189,6 +194,20 @@ function initialsOf(name?: string | null) {
 function petLine(pet: any) {
   const age = pet.age != null ? `${pet.age} yr${Number(pet.age) === 1 ? "" : "s"}` : "Age not set";
   return [pet.species, age, pet.gender].filter(Boolean).join(" · ");
+}
+
+function ageLabel(pet: any) {
+  return pet.age != null ? `${pet.age} yr${Number(pet.age) === 1 ? "" : "s"}` : "—";
+}
+
+/* Neutered / spayed, worded by sex. Reads pet.neutered (true/false); if your
+   pets table names this field differently (is_neutered, spayed_neutered, ...)
+   add or change it on the next line. */
+function neuterLabel(pet: any) {
+  const v = pet.neutered ?? pet.is_neutered ?? pet.spayed_neutered;
+  if (v == null) return "—";
+  const female = String(pet.gender || "").toLowerCase() === "female";
+  return v ? (female ? "Spayed" : "Neutered") : (female ? "Not spayed" : "Not neutered");
 }
 
 /* Display only: +639502791505 shows as +63 950 279 1505. Anything that isn't
@@ -619,11 +638,6 @@ export default function Clients() {
       <StatusChip state={visitStateOf(pet)} date={pet.followUp?.date} />
     );
 
-  /* Pets list only: a visit with nothing pending shows no status, since the
-     Last visit column already shows it. Owners keep the Seen chip. */
-  const petStatusCell = (pet: any) =>
-    visitsReady && visitStateOf(pet) === "seen" ? null : statusCell(pet);
-
   /* Shown only for a due follow-up. Turns into "Reminder sent" once logged. */
   const ReminderBtn = ({ pet }: { pet: any }) => {
     const sent = reminderSent(pet);
@@ -655,68 +669,47 @@ export default function Clients() {
 
   return (
     <AdminLayout
+      /* On Medical Records the page draws its own header, so the layout's is hidden on desktop. */
+      bare={section === "records"}
       title={section === "owners" ? "Owners" : section === "records" ? "Medical Records" : "Pets"}
       eyebrow={dataReady ? `Care library · ${counts.patients} patients across ${counts.owners} owners` : "Care library"}
     >
-      {recordPet ? (
+      {section === "records" ? (
+        /* Patient list on the left, the chart of the chosen patient on the right. */
+        <MedicalRecordsWorkspace
+          patients={patients}
+          loading={isLoading}
+          error={isError}
+          onRetry={() => void refetch()}
+        />
+      ) : recordPet ? (
         /* The patient chart opens in the page, so the sidebar stays visible. */
         <PatientChartDialog pet={recordPet} onClose={() => setRecordPet(null)} />
       ) : (
       <div className={PAGE_WRAP}>
 
         {/* ── Toolbar ── */}
-        <div className={`${PANEL} flex flex-col gap-0`}>
-          {section !== "records" && (
-          <div className="flex flex-wrap items-center gap-6 border-b border-[hsl(var(--border))] bg-white px-6">
-            {view === "Patients" ? (
-              <div className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Patient lists">
-                {([
-                  ["All patients", dataReady ? counts.patients : "—"],
-                  ["Follow-up due", visitsReady ? counts.due : "—"],
-                  ["Never seen", visitsReady ? counts.neverSeen : "—"],
-                ] as const).map(([label, count]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="tab"
-                    aria-pressed={patientTab === label}
-                    aria-selected={patientTab === label}
-                    onClick={() => { setPatientTab(label); setPage(1); setExpandedId(null); }}
-                    className={`-mb-px flex h-12 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-1 text-[14px] transition ${FOCUS_RING} ${
-                      patientTab === label
-                        ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
-                        : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-                    }`}
-                  >
-                    {label}
-                    <span className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] font-bold tabular-nums ${patientTab === label ? "bg-[hsl(var(--primary))] text-white" : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"}`}>{count ?? "—"}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="flex min-w-0 gap-1" role="group" aria-label="Filter owners">
-                {([
-                  ["All owners", false, dataReady ? counts.owners : "—"],
-                  ["Without pets", true, dataReady ? counts.ownersWithoutPets : "—"],
-                ] as const).map(([label, withoutPets, count]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-pressed={ownersWithoutPets === withoutPets}
-                    onClick={() => { setOwnersWithoutPets(withoutPets); setPage(1); setExpandedId(null); }}
-                    className={`-mb-px flex h-12 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-1 text-[14px] transition ${FOCUS_RING} ${
-                      ownersWithoutPets === withoutPets
-                        ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
-                        : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-                    }`}
-                  >
-                    {label}
-                    <span className={`inline-flex min-w-[22px] items-center justify-center rounded-full px-1.5 py-0.5 text-[12px] font-bold tabular-nums ${ownersWithoutPets === withoutPets ? "bg-[hsl(var(--primary))] text-white" : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"}`}>{count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {view === "Owners" && (
+            <div className="flex gap-[30px] border-b border-[#E6D9B8]" role="group" aria-label="Filter owners">
+              {([
+                ["All owners", false],
+                ["Without pets", true],
+              ] as const).map(([label, withoutPets]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={ownersWithoutPets === withoutPets}
+                  onClick={() => { setOwnersWithoutPets(withoutPets); setPage(1); setExpandedId(null); }}
+                  className={`-mb-px border-b-2 px-0.5 py-2.5 text-[16px] transition ${FOCUS_RING} ${
+                    ownersWithoutPets === withoutPets
+                      ? "border-[#0F2447] font-bold text-[#0F2447]"
+                      : "border-transparent font-medium text-[#5B677B] hover:text-[#0F2447]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           )}
 
           {recordsError && (
@@ -726,12 +719,12 @@ export default function Clients() {
             </p>
           )}
 
-          <div className="flex flex-wrap items-center gap-3 border-b border-[hsl(var(--border))] bg-white px-6 py-3.5">
+          <div className="flex flex-wrap items-center gap-3">
             <SearchField
-              label={view === "Patients" ? "Search patient, owner or phone" : "Search owner, email or phone"}
+              label={view === "Patients" ? "Search pet, owner or phone" : "Search owner, phone or pet"}
               value={query}
               onChange={(v) => { setQuery(v); setPage(1); }}
-              className="min-w-[200px] flex-1 basis-[240px]"
+              className="min-w-[200px] max-w-[360px] flex-1 basis-[240px]"
             />
             {view === "Patients" && patientTab !== "Records" && (
               <>
@@ -751,51 +744,45 @@ export default function Clients() {
                 onClick={() => exportPatients(filteredPets)}
                 disabled={filteredPets.length === 0 || !visitsReady}
                 title={visitsReady ? "Exports the patients currently shown below, as an Excel file (admins only)" : "Available once the visit counts have loaded"}
-                className={`${CTL_BASE} ${CTL_FIELD} shrink-0 gap-2 px-5 transition hover:bg-[hsl(var(--muted))] disabled:opacity-50`}
+                className={`${CTL_BASE} ${CTL_FIELD} shrink-0 gap-2 px-5 transition hover:bg-[#FBF1D8] disabled:opacity-50`}
               >
                 <FileSpreadsheet size={16} aria-hidden="true" />
                 Export Excel
               </button>
             )}
+            <span className="flex-1" />
+            {/* Placeholder: there is no add form on this screen yet. */}
+            <button
+              type="button"
+              onClick={() => toast.info(view === "Patients" ? "Adding a pet isn't set up on this screen yet." : "Adding an owner isn't set up on this screen yet.")}
+              className={BTN_PRIMARY}
+            >
+              + {view === "Patients" ? "Add pet" : "Add owner"}
+            </button>
           </div>
 
         {/* ── List ── */}
+          <div className={CARD_TABLE}>
           {view === "Patients" ? (
-            patientTab === "Records" ? (
-              <div className={`${TABLE_HEAD} ${RECORD_COLS}`}>
-                <button type="button" onClick={() => toggleSort("name")} className={`text-left hover:text-[hsl(var(--foreground))] ${FOCUS_RING}`}>Patient{sortMark("name")}</button>
-                <span>Owner</span>
-                <span>Medical record</span>
-                <span className="text-right">Action</span>
-              </div>
-            ) : (
-              <div className={`${TABLE_HEAD} ${PATIENT_COLS}`}>
-                <button type="button" onClick={() => toggleSort("name")} className={`text-left hover:text-[hsl(var(--foreground))] ${FOCUS_RING}`}>Patient{sortMark("name")}</button>
-                <span>Owner</span>
-                <button type="button" onClick={() => toggleSort("last")} className={`text-left hover:text-[hsl(var(--foreground))] ${FOCUS_RING}`}>Last visit{sortMark("last")}</button>
-                <span>Status</span>
-                <span className="text-right">Action</span>
-              </div>
-            )
+            <div className={`${TABLE_HEAD} ${PATIENT_COLS}`}>
+              <button type="button" onClick={() => toggleSort("name")} className={`text-left uppercase hover:underline ${FOCUS_RING}`}>Pet name{sortMark("name")}</button>
+              <span>Species</span>
+              <span>Breed</span>
+              <span>Age</span>
+              <span>Sex</span>
+              <span>Neutered / Spayed</span>
+              <span>Owner</span>
+              <span />
+            </div>
           ) : (
-            ownersWithoutPets ? (
-              <div className={`${TABLE_HEAD} ${EMPTY_OWNER_COLS}`}>
-                <span>Owner</span>
-                <span>Contact</span>
-                <span>Pets</span>
-                <span className="text-right">Action</span>
-              </div>
-            ) : (
-              <div className={`${TABLE_HEAD} ${OWNER_COLS}`}>
-                <span>Owner</span>
-                <span>Phone</span>
-                <span>Messenger</span>
-                <span>Address</span>
-                <span>Pets</span>
-                <span>Last visit</span>
-                <span className="text-right">Action</span>
-              </div>
-            )
+            <div className={`${TABLE_HEAD} ${OWNER_COLS}`}>
+              <span>Owner name ↑</span>
+              <span>Phone no.</span>
+              <span>FB Messenger</span>
+              <span>Address</span>
+              <span>Email</span>
+              <span />
+            </div>
           )}
 
           {isLoading ? (
@@ -852,60 +839,31 @@ export default function Clients() {
             pageItems.map((pet: any) => (
               <div
                 key={pet.id}
-                className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--border))] px-5 py-4 transition last:border-0 hover:bg-[hsl(var(--muted)/.35)] lg:gap-4 lg:px-6 ${patientTab === "Records" ? RECORD_COLS : PATIENT_COLS}`}
+                className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-[#F0E6CC] px-5 py-3 transition last:border-0 hover:bg-[#FFFAEB] lg:gap-4 lg:px-6 ${PATIENT_COLS}`}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <RingAvatar src={pet.photo_url} initials={initialsOf(pet.name)} className="h-10 w-10" />
                   <div className="min-w-0">
-                    <p className="break-words text-[14px] font-bold leading-snug">{pet.name}</p>
-                    <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">{petLine(pet)}</p>
-                    <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))] lg:hidden">
-                      {pet.owner?.name}{pet.owner?.phone ? ` · ${fmtPhone(pet.owner.phone)}` : ""}
+                    <p className="break-words text-[15px] font-bold leading-snug">{pet.name}</p>
+                    <p className="break-words text-[13px] leading-snug text-[hsl(var(--muted-foreground))] lg:hidden">
+                      {petLine(pet)} · {pet.owner?.name}
                     </p>
                   </div>
                 </div>
-
-                <div className="hidden min-w-0 lg:block">
-                  <p className="break-words text-[14px] font-bold leading-snug">{pet.owner?.name}</p>
-                  <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))]">
-                    {fmtPhone(pet.owner?.phone) || "—"}
-                  </p>
-                </div>
-
-                {patientTab === "Records" ? (
-                  <div className="min-w-0">
-                    {fmtDate(medicalRecords.find((record: any) => record.pet_id === pet.id)?.updated_at) ? (
-                      <p className="text-[14px] font-bold">{fmtDate(medicalRecords.find((record: any) => record.pet_id === pet.id)?.updated_at)}</p>
-                    ) : (
-                      <p className="text-[14px] text-[hsl(var(--muted-foreground))]">No record yet</p>
-                    )}
-                  </div>
-                ) : null}
-
-                {patientTab !== "Records" && <div className="order-last col-span-2 min-w-0 lg:order-none lg:col-span-1">
-                  <div className="hidden lg:block">{lastVisitCell(pet)}</div>
-                  <div className="flex items-center gap-3 lg:hidden">
-                    {petStatusCell(pet)}
-                    {visitsReady && (
-                      <span className="text-[12.5px] text-[hsl(var(--muted-foreground))]">
-                        {fmtDate(pet.lastVisit) ? `Last ${fmtDate(pet.lastVisit)}` : "No visits yet"}
-                      </span>
-                    )}
-                  </div>
-                </div>}
-
-                {patientTab !== "Records" && <div className="hidden min-w-0 lg:block">{petStatusCell(pet)}</div>}
-
-                <div className="flex items-center justify-end gap-2">
-                  {patientTab === "Records" ? (
-                    <RecordBtn pet={pet} />
-                  ) : (
-                    <>
-                      {visitsReady && visitStateOf(pet) === "due" && <ReminderBtn pet={pet} />}
-                      <RecordBtn pet={pet} />
-                    </>
-                  )}
-                </div>
+                <span className="hidden min-w-0 truncate text-[15px] lg:block">{pet.species || "—"}</span>
+                <span className="hidden min-w-0 truncate text-[15px] lg:block" title={pet.breed || ""}>{pet.breed || "—"}</span>
+                <span className="hidden text-[15px] lg:block">{ageLabel(pet)}</span>
+                <span className="hidden text-[15px] lg:block">{pet.gender || "—"}</span>
+                <span className="hidden text-[15px] lg:block">{neuterLabel(pet)}</span>
+                <span className="hidden min-w-0 truncate text-[15px] lg:block" title={pet.owner?.name || ""}>{pet.owner?.name || "—"}</span>
+                <button
+                  type="button"
+                  onClick={() => setRecordPet(pet)}
+                  aria-label={`View the medical record of ${pet.name}`}
+                  className={`justify-self-end text-[15px] font-bold text-[hsl(var(--primary))] underline ${FOCUS_RING}`}
+                >
+                  View
+                </button>
               </div>
             ))
           ) : (
@@ -919,7 +877,7 @@ export default function Clients() {
               const panelId = `owner-pets-${group.owner.id}`;
               const toggle = () => setExpandedId(open ? null : group.owner.id);
               return (
-                <div key={group.owner.id} className="border-b border-[hsl(var(--border)/.55)] last:border-0">
+                <div key={group.owner.id} className="border-b border-[#F0E6CC] last:border-0">
                   <div
                     role="button"
                     tabIndex={0}
@@ -929,80 +887,37 @@ export default function Clients() {
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); }
                     }}
-                    className={`grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-4 transition hover:bg-[hsl(var(--muted)/.35)] lg:gap-4 lg:px-6 ${ownersWithoutPets ? EMPTY_OWNER_COLS : OWNER_COLS} ${FOCUS_RING}`}
+                    className={`grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 transition hover:bg-[#FFFAEB] lg:gap-4 lg:px-6 ${OWNER_COLS} ${FOCUS_RING}`}
                   >
-                    {/* Owner: photo (or initials) in the navy ring */}
+                    {/* Owner: photo (or initials) and the number of pets */}
                     <div className="flex min-w-0 items-center gap-3">
                       <RingAvatar src={group.owner.avatar_url} initials={initialsOf(group.owner.name)} className="h-10 w-10" />
                       <div className="min-w-0">
-                        <p className="break-words text-[14px] font-bold">{group.owner.name}</p>
-                        <p className="break-words text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))] lg:hidden">
-                          {totalPets} {totalPets === 1 ? "pet" : "pets"} · {fmtPhone((group.owner as any).phone) || group.owner.email || "No contact details"}
+                        <p className="break-words text-[15px] font-bold">{group.owner.name}</p>
+                        <p className="text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
+                          {totalPets === 0 ? "No pets yet" : `${totalPets} ${totalPets === 1 ? "pet" : "pets"}`}
+                          <span className="lg:hidden">{fmtPhone((group.owner as any).phone) ? ` · ${fmtPhone((group.owner as any).phone)}` : ""}</span>
                         </p>
-                        {!ownersWithoutPets && (
-                          <p className="hidden truncate text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))] lg:block" title={group.owner.email || ""}>
-                            {group.owner.email || "No email"}
-                          </p>
-                        )}
                       </div>
                     </div>
 
-                    <p className="hidden min-w-0 break-words text-[14px] tabular-nums lg:block">
+                    <p className="hidden min-w-0 break-words text-[15px] tabular-nums lg:block">
                       {fmtPhone((group.owner as any).phone) || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
                     </p>
+                    <p className="hidden min-w-0 truncate text-[15px] lg:block" title={(group.owner as any).fb_messenger || ""}>
+                      {(group.owner as any).fb_messenger || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
+                    </p>
+                    <p className="hidden min-w-0 truncate text-[15px] lg:block" title={(group.owner as any).address || ""}>
+                      {(group.owner as any).address || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
+                    </p>
+                    <p className="hidden min-w-0 truncate text-[15px] lg:block" title={group.owner.email || ""}>
+                      {group.owner.email || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
+                    </p>
 
-                    {!ownersWithoutPets && (
-                      <p className="hidden min-w-0 truncate text-[14px] lg:block" title={(group.owner as any).fb_messenger || ""}>
-                        {(group.owner as any).fb_messenger || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
-                      </p>
-                    )}
-                    {!ownersWithoutPets && (
-                      <p className="hidden min-w-0 truncate text-[14px] lg:block" title={(group.owner as any).address || ""}>
-                        {(group.owner as any).address || <span className="text-[hsl(var(--muted-foreground))]">—</span>}
-                      </p>
-                    )}
-
-                    {/* Pets: overlapping avatars and the count */}
-                    <div className={`hidden items-center gap-2 lg:flex ${ownersWithoutPets ? "col-span-1" : ""}`}>
-                      <div className="flex">
-                        {group.pets.slice(0, 2).map((pet: any, i: number) => (
-                          <div key={pet.id} className={i > 0 ? "-ml-2.5" : ""}>
-                            <RingAvatar src={pet.photo_url} initials={initialsOf(pet.name)} className="h-8 w-8" textClass="text-[11px]" />
-                          </div>
-                        ))}
-                      </div>
-                      <span className="text-[14px] font-bold tabular-nums">{totalPets}</span>
-                    </div>
-
-                    {/* Last visit: the most recent completed visit across this owner's pets. */}
-                    {!ownersWithoutPets && <div className="hidden min-w-0 lg:block">
-                      {!visitsReady ? (
-                        <span className="text-[14px] text-[hsl(var(--muted-foreground))]" aria-label="Loading visits">—</span>
-                      ) : fmtDate(group.lastVisit) ? (
-                        <>
-                          <p className="truncate text-[14px] font-bold">{fmtDate(group.lastVisit)}</p>
-                          <p className="truncate text-[12.5px] text-[hsl(var(--muted-foreground))]">
-                            {group.pets.find((pet: any) => pet.lastVisit === group.lastVisit)?.name}
-                          </p>
-                        </>
-                      ) : (
-                        <span className="text-[14px] text-[hsl(var(--muted-foreground))]">No visits yet</span>
-                      )}
-                    </div>}
-
-                    {/* Action: the round button that shows the pets. Delete now
-                        lives inside the opened panel, so it is no longer one
-                        click away from the list. */}
-                    <div className="flex items-center justify-end">
-                      <span aria-hidden="true" className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-3 text-[14px] font-bold text-[hsl(var(--primary))] transition ${
-                            open
-                              ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                              : "bg-[hsl(var(--card))] text-[hsl(var(--primary))]"
-                          }`}>
-                        {open ? "Close" : "Open"}
-                        <ChevronDown size={16} className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-                      </span>
-                    </div>
+                    {/* The whole row opens the owner's pets; this is its label. */}
+                    <span aria-hidden="true" className="justify-self-end text-[15px] font-bold text-[hsl(var(--primary))] underline">
+                      {open ? "Close" : "View"}
+                    </span>
                   </div>
 
                   {/* ── Pets dropdown ── */}
@@ -1053,6 +968,7 @@ export default function Clients() {
                                 <div className="min-w-0">{lastVisitCell(pet)}</div>
                                 <div>{statusCell(pet)}</div>
                                 <div className="flex justify-start gap-2 lg:justify-end">
+                                  {visitsReady && visitStateOf(pet) === "due" && <ReminderBtn pet={pet} />}
                                   <RecordBtn pet={pet} />
                                   <BookBtn pet={pet} />
                                 </div>
@@ -1068,9 +984,11 @@ export default function Clients() {
             })
           )}
 
-          {/* ── Footer: count and paging ── */}
+          </div>
+
+          {/* ── Footer: count and paging (below the card) ── */}
           {dataReady && total > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border)/.7)] px-5 py-3 text-[14px] text-[hsl(var(--muted-foreground))] sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-[15px] text-[#5B677B]">
               <span>
                 Showing <b className="text-[hsl(var(--foreground))]">{(pageNo - 1) * PAGE_SIZE + 1}–{Math.min(pageNo * PAGE_SIZE, total)}</b> of{" "}
                 <b className="text-[hsl(var(--foreground))]">{total}</b>{" "}
@@ -1085,7 +1003,6 @@ export default function Clients() {
               </div>
             </div>
           )}
-        </div>
       </div>
       )}
 

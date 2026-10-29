@@ -2,15 +2,18 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import {
-  X, ArrowLeft, Loader2, Plus, Upload, FileText,
-} from "lucide-react";
+import { X, ArrowLeft, Loader2, Plus, Upload, FileText, ChevronDown } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useAdminStore } from "@/store/adminStore";
 
 /* ───────────────────────── Setup ─────────────────────────
    Table: public.medical_records, one row per pet. Examinations are kept in
    the `examinations` jsonb column. Run medical_records_examinations.sql once.
    Images use the private bucket created by medical_records_images.sql.
-   The "Come back on" date needs medical_records_follow_up.sql.              */
+   The "Come back on" date needs medical_records_follow_up.sql.
+   No database change is needed for this design: each column of the form may
+   now also carry `svc` (the booked service) and `by` (who attended), which are
+   simply extra keys inside the same jsonb.                                  */
 const IMAGE_BUCKET = "medical-images";
 const MAX_IMAGE_MB = 15;
 const FILE_TYPES = [
@@ -22,9 +25,26 @@ const fileExt = (file: File) => {
   const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
   return /^[a-z0-9]{1,6}$/.test(ext) ? ext : "bin";
 };
-const IMAGE_KINDS = ["X-ray", "CT scan", "Ultrasound", "Urinalysis", "Lab report", "Other"];
+const IMAGE_KINDS = ["X-ray", "Ultrasound", "Urinalysis", "Lab result", "Photo", "Other"];
 const CONDITIONS = ["Excellent", "Good", "Fair", "Poor", "Critical"];
-const CHECKS = 4;
+
+/* A field that is not part of the booked service is stored as this text.
+   A field that is part of it but left blank stays empty and is shown as
+   "Not recorded". */
+const NA = "Not applicable";
+
+/* Which fields each booked service uses. A service that is not listed here
+   shows every field. Only Grooming is filled in, as in the design. The clinic
+   still has to confirm the lists for the other services. */
+type Scope = { exam: string[]; lab: boolean; mon: boolean; vax: boolean };
+const SERVICE_SCOPE: Record<string, Scope> = {
+  grooming: {
+    exam: ["history", "weight", "behavior", "condition", "integument", "ears", "comments"],
+    lab: false, mon: false, vax: false,
+  },
+};
+const scopeFor = (svc?: string): Scope | null => SERVICE_SCOPE[(svc ?? "").trim().toLowerCase()] ?? null;
+const SERVICE_SUGGESTIONS = ["Grooming", "Vaccination", "Deworming", "General check-up", "Confinement & Emergency Care"];
 
 /* Character limits. Free-text clinical fields take 5,000; short notes 500;
    short entries 200. Dates and numbers are not free text. */
@@ -32,73 +52,87 @@ const LONG = 5000;
 const MID = 500;
 const SHORT = 200;
 
-/* ── Shared look with the Pets and Owners screens ── */
+/* ── Look: same theme as AdminLayout (colour tokens, Fraunces headings) ── */
+const SERIF = {
+  fontFamily: "'Fraunces', Georgia, serif",
+  letterSpacing: "-.03em",
+} as const;
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
-const CARD = "rounded-[12px] border border-[hsl(var(--border))] bg-white";
-const CTRL =
-  "w-full min-w-0 rounded-[9px] border border-[hsl(var(--input))] bg-white px-3 text-[14px] transition hover:border-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none";
-const INPUT = `${CTRL} h-10`;
-const TEXTAREA = `${CTRL} h-[88px] resize-none py-2 leading-snug`;
+const GOLD_BAR =
+  "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:z-10 before:h-[6px] before:bg-gradient-to-r before:from-[hsl(var(--accent))] before:to-[hsl(var(--accent)/.3)] before:content-['']";
+const CARD = "workspace-card rounded-2xl";
+const BTN_NAVY =
+  "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))] shadow-[0_6px_14px_hsl(var(--primary)/.25)]";
+const BTN_PAGE_P =
+  `inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-[15px] font-bold transition hover:brightness-125 disabled:opacity-50 disabled:shadow-none ${BTN_NAVY} ${FOCUS_RING}`;
+const BTN_PAGE =
+  `inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[15px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
+const BTN_SM =
+  `inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-3.5 text-[13.5px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
+const MODAL_BTN =
+  "h-11 rounded-xl border border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-6 text-[15px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40";
+const MODAL_BTN_P =
+  `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-6 text-[15px] font-bold transition hover:brightness-125 disabled:opacity-50 disabled:shadow-none ${BTN_NAVY}`;
+const FIELD =
+  "h-12 w-full min-w-0 rounded-xl border border-[hsl(var(--input))] bg-[hsl(var(--card))] px-3.5 text-[15px] text-[hsl(var(--foreground))] transition placeholder:text-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--accent)/.3)]";
+const TEXTAREA = `${FIELD} h-[88px] resize-none py-2.5 leading-snug`;
 const BAD = "!border-[hsl(var(--destructive))] ring-2 ring-[hsl(var(--destructive)/.2)]";
-const BTN =
-  `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-default disabled:opacity-40 ${FOCUS_RING}`;
-const BTN_PRIMARY =
-  `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:opacity-90 disabled:cursor-default disabled:opacity-50 ${FOCUS_RING}`;
-const BTN_ADD =
-  `inline-flex h-10 items-center gap-2 rounded-[10px] border-[1.5px] border-dashed border-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`;
-const TAB = (active: boolean) =>
-  `inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-[9px] px-[18px] text-[14px] font-semibold transition ${FOCUS_RING} ${
-    active
-      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-      : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]"
-  }`;
+const LBL = "mb-1 block text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--muted-foreground))]";
+const SEC =
+  "mt-7 border-b-2 border-[hsl(var(--primary)/.25)] pb-2 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--primary))]";
+const NOTE_BOX =
+  "rounded-xl border border-[hsl(var(--teal)/.25)] bg-[hsl(var(--secondary)/.45)] px-4 py-3 text-[14.5px] leading-snug text-[hsl(var(--foreground))]";
+const NA_ROW =
+  "mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-4 py-3 text-[14.5px] text-[hsl(var(--muted-foreground))]";
+const TH_HEAD =
+  "border-b-2 border-[hsl(var(--accent))] px-4 py-3.5 text-left align-top text-[12px] font-bold uppercase tracking-[.06em] text-[hsl(var(--primary-foreground))]";
 
 /* ── Form content, in the order of the clinic's paper form ── */
 type Group = "exam" | "lab" | "mon";
 type RowType = "text" | "num" | "select";
 type Row = {
-  key: string; label: string; hint?: string; type: RowType; limit?: number;
-  min?: number; max?: number; step?: number; options?: string[]; placeholder?: string;
+  key: string; label: string; field?: string; hint?: string; unit?: string; type: RowType; limit?: number;
+  line?: boolean; min?: number; max?: number; step?: number; options?: string[]; placeholder?: string;
 };
 
 const EXAM_ROWS: Row[] = [
   { key: "history", label: "Clinical history", type: "text", limit: LONG },
-  { key: "temp", label: "Rectal temperature", hint: "°C", type: "num", min: 25, max: 45, step: 0.1 },
-  { key: "weight", label: "Weight", hint: "kg", type: "num", min: 0.1, max: 200, step: 0.01 },
-  { key: "behavior", label: "Behavior", type: "text", limit: MID },
+  { key: "temp", label: "Rectal temperature", field: "Rectal temperature (°C)", unit: "°C", type: "num", min: 25, max: 45, step: 0.1 },
+  { key: "weight", label: "Weight (kg)", type: "num", min: 0.1, max: 200, step: 0.01 },
+  { key: "behavior", label: "Behavior", type: "text", limit: MID, line: true },
   { key: "condition", label: "General condition", type: "select", options: CONDITIONS },
-  { key: "integument", label: "Integument", hint: "External parasites, wounds, laceration, hydration", type: "text", limit: LONG },
-  { key: "head", label: "Head / mouth / neck", type: "text", limit: LONG },
-  { key: "eyes", label: "Eyes", type: "text", limit: LONG },
-  { key: "ears", label: "Ears", type: "text", limit: LONG },
-  { key: "nose", label: "Nose", type: "text", limit: LONG },
-  { key: "cardio", label: "Cardiovascular", hint: "Heart rate, beats per minute", type: "num", min: 0, max: 300, step: 1 },
-  { key: "resp", label: "Respiratory", hint: "Respiratory rate, breaths per minute", type: "num", min: 0, max: 200, step: 1 },
-  { key: "nervous", label: "Nervous", type: "text", limit: LONG },
-  { key: "musculo", label: "Musculo-skeletal", type: "text", limit: LONG },
-  { key: "abdomen", label: "Abdomen / GIT", type: "text", limit: LONG },
-  { key: "genito", label: "Genito-urinary", type: "text", limit: LONG },
-  { key: "pln", label: "PLN", hint: "Peripheral lymph nodes", type: "text", limit: MID },
+  { key: "integument", label: "Integument", field: "Integument (parasites, wounds, laceration, hydration)", type: "text", limit: LONG, line: true },
+  { key: "head", label: "Head / mouth / neck", type: "text", limit: LONG, line: true },
+  { key: "eyes", label: "Eyes", type: "text", limit: LONG, line: true },
+  { key: "ears", label: "Ears", type: "text", limit: LONG, line: true },
+  { key: "nose", label: "Nose", type: "text", limit: LONG, line: true },
+  { key: "cardio", label: "Cardiovascular (HR)", field: "Cardiovascular, HR (bpm)", unit: "bpm", type: "num", min: 0, max: 300, step: 1 },
+  { key: "resp", label: "Respiratory (RR)", field: "Respiratory, RR (per min)", unit: "/ min", type: "num", min: 0, max: 200, step: 1 },
+  { key: "nervous", label: "Nervous", type: "text", limit: LONG, line: true },
+  { key: "musculo", label: "Musculo-skeletal", type: "text", limit: LONG, line: true },
+  { key: "abdomen", label: "Abdomen / GIT", type: "text", limit: LONG, line: true },
+  { key: "genito", label: "Genito-urinary", type: "text", limit: LONG, line: true },
+  { key: "pln", label: "PLN", field: "PLN (peripheral lymph nodes)", type: "text", limit: MID, line: true },
   { key: "comments", label: "Additional comments", type: "text", limit: LONG },
-  { key: "recLabs", label: "Recommended lab works", type: "text", limit: LONG },
+  { key: "recLabs", label: "Recommended lab works", type: "text", limit: LONG, line: true },
 ];
 const LAB_ROWS: Row[] = [
-  { key: "cbc", label: "CBC results", type: "text", limit: LONG },
-  { key: "chem", label: "Blood chemistry", type: "text", limit: LONG },
-  { key: "kits", label: "Test kits", type: "text", limit: LONG },
-  { key: "imaging", label: "X-ray / UTZ / UA", hint: "Results. Attach images below.", type: "text", limit: LONG },
-  { key: "other", label: "Other lab works", type: "text", limit: LONG },
-  { key: "procedure", label: "Recommended procedure", type: "text", limit: LONG },
-  { key: "dx", label: "Tentative diagnosis", type: "text", limit: LONG },
+  { key: "cbc", label: "CBC results", type: "text", limit: LONG, line: true },
+  { key: "chem", label: "Blood chemistry", type: "text", limit: LONG, line: true },
+  { key: "kits", label: "Test kits", type: "text", limit: LONG, line: true },
+  { key: "imaging", label: "X-ray / UTZ / UA", type: "text", limit: LONG, line: true },
+  { key: "other", label: "Other lab works", type: "text", limit: LONG, line: true },
+  { key: "procedure", label: "Recommended procedure", type: "text", limit: LONG, line: true },
+  { key: "dx", label: "Tentative diagnosis", type: "text", limit: LONG, line: true },
 ];
 const MON_ROWS: Row[] = [
-  { key: "tw", label: "Temp & weight", type: "text", limit: SHORT, placeholder: "38.5 °C / 4.2 kg" },
-  { key: "dx", label: "Diagnosis", type: "text", limit: LONG },
+  { key: "tw", label: "Temp & wgt", type: "text", limit: SHORT, placeholder: "38.5 °C / 4.2 kg" },
+  { key: "dx", label: "Diagnosis", type: "text", limit: LONG, line: true },
   { key: "obs", label: "Observations", type: "text", limit: LONG },
-  { key: "med", label: "Medications / procedure", type: "text", limit: LONG },
+  { key: "med", label: "Medications / procedure", type: "text", limit: LONG, line: true },
   { key: "dose", label: "Dosage & frequency", type: "text", limit: SHORT, placeholder: "10 mg/kg, twice daily, 7 days" },
-  { key: "rem", label: "Remarks", type: "text", limit: LONG },
+  { key: "rem", label: "Remarks", type: "text", limit: LONG, line: true },
 ];
 const VAX_FIELDS: { key: VaxKey; label: string }[] = [
   { key: "multivalent", label: "Multivalent vaccines" },
@@ -107,8 +141,19 @@ const VAX_FIELDS: { key: VaxKey; label: string }[] = [
 ];
 type VaxKey = "multivalent" | "rabies" | "deworm";
 
+/* In the "New examination" dialog, Integument comes right after Ears and runs
+   the full width, as in the design. The saved table keeps the paper-form order. */
+const dialogOrder = (rows: Row[]): Row[] => {
+  const ig = rows.find((r) => r.key === "integument");
+  if (!ig) return rows;
+  const rest = rows.filter((r) => r.key !== "integument");
+  const at = rest.findIndex((r) => r.key === "ears");
+  rest.splice(at < 0 ? rest.length : at + 1, 0, ig);
+  return rest;
+};
+
 /* ── Data shapes ── */
-type Col = { at: string; f: Record<string, string> };
+type Col = { at: string; f: Record<string, string>; svc?: string; by?: string };
 type Img = { id: string; name: string; kind: string; at: string; note: string; path?: string; file?: File; url?: string };
 type Exam = {
   id: string;
@@ -122,21 +167,18 @@ type StoredImg = { id: string; name: string; kind: string; at: string; note: str
 type StoredExam = Omit<Exam, "images"> & { images: StoredImg[] };
 
 const newId = () => (crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
-const emptyCol = (): Col => ({ at: "", f: {} });
-const padCols = (cols: any): Col[] => {
-  const out: Col[] = Array.isArray(cols)
-    ? cols.map((c) => ({ at: String(c?.at ?? ""), f: { ...(c?.f ?? {}) } }))
+const isEmptyCol = (c: Col) => !c.at && !Object.values(c.f).some((v) => (v ?? "").trim());
+const cleanCols = (cols: any): Col[] =>
+  Array.isArray(cols)
+    ? cols.map((c) => ({
+        at: String(c?.at ?? ""), f: { ...(c?.f ?? {}) },
+        ...(c?.svc ? { svc: String(c.svc) } : {}), ...(c?.by ? { by: String(c.by) } : {}),
+      }))
     : [];
-  while (out.length < CHECKS) out.push(emptyCol());
-  return out;
-};
 const blankExam = (): Exam => ({
   id: newId(),
   vax: { multivalent: "", rabies: "", deworm: "" },
-  exam: padCols([]),
-  lab: padCols([]),
-  mon: padCols([]),
-  images: [],
+  exam: [], lab: [], mon: [], images: [],
 });
 
 /* Read the saved examinations. Records from the earlier single-table layout
@@ -145,9 +187,9 @@ function fromStored(x: any, urls: Record<string, string>): Exam {
   return {
     id: x.id ?? newId(),
     vax: { multivalent: x.vax?.multivalent ?? "", rabies: x.vax?.rabies ?? "", deworm: x.vax?.deworm ?? "" },
-    exam: padCols(x.exam),
-    lab: padCols(x.lab),
-    mon: padCols(x.mon),
+    exam: cleanCols(x.exam),
+    lab: cleanCols(x.lab),
+    mon: cleanCols(x.mon),
     images: (x.images ?? []).map((i: StoredImg) => ({ ...i, url: urls[i.path] })),
   };
 }
@@ -162,9 +204,9 @@ function fromLegacy(rec: any, urls: Record<string, string>): Exam[] {
       rabies: pi.anti_rabies_vaccine ?? "",
       deworm: pi.deworming_tick_flea_mites ?? "",
     },
-    exam: padCols(rec.physical_exam),
-    lab: padCols(rec.lab),
-    mon: padCols((rec.monitoring ?? []).map((m: any) => ({
+    exam: cleanCols(rec.physical_exam),
+    lab: cleanCols(rec.lab),
+    mon: cleanCols((rec.monitoring ?? []).map((m: any) => ({
       at: m.at ?? "",
       f: { tw: m.tw ?? "", dx: m.dx ?? "", obs: m.obs ?? "", med: m.med ?? "", dose: m.dose ?? "", rem: m.rem ?? "" },
     }))),
@@ -179,41 +221,78 @@ const fmtDate = (v?: string | null) => {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 };
 const fmtStamp = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+/* "Oct 24, 2026 · 1:30 PM" */
+const stamp = (at: string) => {
+  if (!at) return "No date";
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return at;
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+};
+const nowLocal = () => {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+};
 const fmtPhone = (p?: string | null) => {
   if (!p) return "";
   const m = String(p).trim().match(/^\+63(\d{3})(\d{3})(\d{4})$/);
   return m ? `+63 ${m[1]} ${m[2]} ${m[3]}` : String(p);
-};
-/* "Dog, male, not neutered". Built from the same fields the details form edits. */
-const patientSummary = (p: Record<string, string>) => {
-  const sex = (p.gender || "").trim().toLowerCase();
-  const n = (p.neutered || "").trim();
-  const fixed = /^y/i.test(n) ? (sex.startsWith("f") ? "spayed" : "neutered") : /^n/i.test(n) ? "not neutered" : "";
-  return [p.species?.trim(), sex, fixed].filter(Boolean).join(", ");
 };
 /* "3" becomes "3 yrs". Anything that isn't a plain number (a date of birth, "6 months") is left as typed. */
 const ageLabel = (v?: string) => {
   const t = (v ?? "").trim();
   return /^\d+(\.\d+)?$/.test(t) ? `${t} ${Number(t) === 1 ? "yr" : "yrs"}` : t;
 };
+const breedLabel = (p: Record<string, string>) => {
+  const species = (p.species ?? "").trim();
+  const breed = (p.breed ?? "").trim();
+  if (!breed) return species;
+  return /^cat$/i.test(species) && !/cat/i.test(breed) ? `${breed} cat` : breed;
+};
 const firstDate = (ex: Exam) => ex.exam.find((c) => c.at)?.at || ex.lab.find((c) => c.at)?.at || "";
+const numBad = (r: Row, v: string) => {
+  const t = v.trim();
+  if (r.type !== "num" || !t || t === NA) return false;
+  const n = Number(t);
+  return !/^\d+(\.\d+)?$/.test(t) || n < (r.min ?? -Infinity) || n > (r.max ?? Infinity);
+};
+const nonEmpty = (f: Record<string, string>) => {
+  const out: Record<string, string> = {};
+  Object.entries(f).forEach(([k, v]) => { const t = (v ?? "").trim(); if (t && t !== NA) out[k] = t; });
+  return out;
+};
+const deNA = (f?: Record<string, string>) =>
+  Object.fromEntries(Object.entries(f ?? {}).map(([k, v]) => [k, v === NA ? "" : v]));
 
-/* Counter under every free-text field. Turns amber near the limit, red over. */
+function checkFile(f: File): string | null {
+  if (!FILE_TYPES.includes(f.type)) return `${f.name}: only JPG, PNG, PDF or Word files can be added.`;
+  if (f.size > MAX_IMAGE_MB * 1024 * 1024) return `${f.name}: larger than ${MAX_IMAGE_MB} MB.`;
+  return null;
+}
+
+/* Value in a table cell. */
+function Val({ v, unit }: { v?: string; unit?: string }) {
+  const t = (v ?? "").trim();
+  if (!t) return <span className="italic text-[hsl(var(--muted-foreground))]">Not recorded</span>;
+  if (t === NA) return <span className="italic text-[hsl(var(--muted-foreground))]">Not applicable</span>;
+  return <span className="whitespace-pre-wrap break-words">{t}{unit ? ` ${unit}` : ""}</span>;
+}
+
+/* Counter under every long free-text field. Turns amber near the limit, red over. */
 function Counter({ value, limit }: { value: string; limit: number }) {
   const n = value.length;
   const tone = n > limit ? "text-[hsl(var(--destructive))] font-bold" : n > limit * 0.9 ? "text-[hsl(40_70%_30%)] font-bold" : "text-[hsl(var(--muted-foreground))]";
   return <p className={`mt-1 text-right text-[11.5px] tabular-nums ${tone}`}>{n.toLocaleString()} / {limit.toLocaleString()}</p>;
 }
 
-/* One control for one row type. Single-line controls are 40px high and
-   text areas are 88px high everywhere. */
+/* One control for one row type. */
 function Control({ row, value, onChange, label, bad }: {
   row: Row; value: string; onChange: (v: string) => void; label: string; bad?: boolean;
 }) {
   const cls = bad ? BAD : "";
   if (row.type === "select") {
     return (
-      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)} className={`${INPUT} ${cls}`}>
+      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${cls}`}>
         <option value="">Select</option>
         {row.options!.map((o) => <option key={o}>{o}</option>)}
       </select>
@@ -222,10 +301,10 @@ function Control({ row, value, onChange, label, bad }: {
   if (row.type === "num") {
     return (
       <input type="number" inputMode="decimal" value={value} aria-label={label} min={row.min} max={row.max} step={row.step}
-        onChange={(e) => onChange(e.target.value)} className={`${INPUT} ${cls}`} />
+        onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${cls}`} />
     );
   }
-  if ((row.limit ?? SHORT) >= MID) {
+  if (!row.line && (row.limit ?? SHORT) >= MID) {
     return (
       <div>
         <textarea value={value} aria-label={label} maxLength={row.limit} onChange={(e) => onChange(e.target.value)}
@@ -236,94 +315,348 @@ function Control({ row, value, onChange, label, bad }: {
   }
   return (
     <input type="text" value={value} aria-label={label} maxLength={row.limit} placeholder={row.placeholder}
-      onChange={(e) => onChange(e.target.value)} className={`${INPUT} ${cls}`} />
+      onChange={(e) => onChange(e.target.value)} className={`${FIELD} ${cls}`} />
   );
 }
 
-/* ── One table for every checklist: items down the side, one column per time. ── */
-function GridTable({
-  rows, cols, rowErrors, onAt, onCell, onAddCol, onRemoveCol, addLabel, entryLabel,
-}: {
-  rows: Row[]; cols: Col[]; rowErrors: Set<string>;
-  onAt: (i: number, v: string) => void;
-  onCell: (i: number, key: string, v: string) => void;
-  onAddCol: () => void; onRemoveCol: (i: number) => void;
-  addLabel: string; entryLabel: string;
-}) {
-  return (
-    <div>
-      <div className="w-full overflow-x-auto">
-        <table className="w-full border-separate border-spacing-0" style={{ minWidth: 240 + 240 * cols.length }}>
-          <thead>
-            <tr>
-              <th scope="col" className="sticky left-0 z-[1] w-[240px] border-b border-r border-[hsl(var(--border))] bg-[hsl(var(--muted))] p-3 text-left text-[12px] font-bold uppercase tracking-wide text-[hsl(var(--muted-foreground))]">
-                Item
-              </th>
-              {cols.map((c, i) => (
-                <th key={i} scope="col" className="min-w-[240px] border-b border-r border-[hsl(var(--border))] bg-[hsl(var(--muted))] p-3 text-left align-top">
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-bold uppercase tracking-wide text-[hsl(var(--muted-foreground))]">{entryLabel} {i + 1}</span>
-                    {cols.length > 1 && (
-                      <button type="button" onClick={() => onRemoveCol(i)} aria-label={`Remove ${entryLabel.toLowerCase()} ${i + 1}`}
-                        className={`rounded-md p-1 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))] ${FOCUS_RING}`}>
-                        <X size={14} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                  <label className="block">
-                    <span className="sr-only">{entryLabel} {i + 1} date and time</span>
-                    <input type="datetime-local" value={c.at} onChange={(e) => onAt(i, e.target.value)}
-                      className={`${INPUT} ${rowErrors.has(`${i}|at`) ? BAD : ""}`} />
-                  </label>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.key}>
-                <th scope="row" className="sticky left-0 z-[1] w-[240px] border-b border-r border-[hsl(var(--border))] bg-[hsl(var(--muted)/.5)] p-3 text-left align-top">
-                  <span className="block text-[14px] font-bold">{r.label}</span>
-                  {r.hint && <span className="mt-0.5 block text-[12px] font-normal text-[hsl(var(--muted-foreground))]">{r.hint}</span>}
-                </th>
-                {cols.map((c, i) => (
-                  <td key={i} className="min-w-[240px] border-b border-r border-[hsl(var(--border))] p-3 align-top">
-                    <Control row={r} value={c.f[r.key] ?? ""} label={`${r.label}, ${entryLabel.toLowerCase()} ${i + 1}`}
-                      onChange={(v) => onCell(i, r.key, v)} bad={rowErrors.has(`${i}|${r.key}`)} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] px-5 py-3">
-        <button type="button" onClick={onAddCol} className={BTN_ADD}>
-          <Plus size={14} strokeWidth={2.6} aria-hidden="true" /> {addLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Field({ label, value, onChange, type = "text" }: { label: string; value: string; onChange: (v: string) => void; type?: string }) {
+function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-1.5 block text-[12px] font-semibold text-[hsl(var(--muted-foreground))]">{label}</span>
-      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} />
+      <span className={LBL}>{label}</span>
+      <input type="text" value={value} onChange={(e) => onChange(e.target.value)} className={FIELD} />
     </label>
   );
 }
 
-
-/* ── Entry point ── */
-export default function PatientChartDialog({ pet, onClose }: { pet: any | null; onClose: () => void }) {
-  return pet ? <Chart key={pet.id} pet={pet} onClose={onClose} /> : null;
+/* ── Read-only checklist table: items down the side, one column per visit ── */
+type View = { col: Col; i: number };
+function ReadGrid({ rows, cols, onEdit, onRemove, entryLabel }: {
+  rows: Row[]; cols: View[]; onEdit: (i: number) => void; onRemove: (i: number) => void; entryLabel: string;
+}) {
+  return (
+    <div className="w-full overflow-x-auto">
+      <table className="w-full border-collapse" style={{ minWidth: 220 + 200 * cols.length }}>
+        <thead className="bg-[hsl(var(--primary))]">
+          <tr>
+            <th scope="col" className={`${TH_HEAD} sticky left-0 z-[1] min-w-[200px] bg-[hsl(var(--primary))]`}>Checklist</th>
+            {cols.map(({ col, i }) => (
+              <th key={i} scope="col" className={`${TH_HEAD} min-w-[200px]`}>
+                <span title={col.by ? `Attended by ${col.by}` : undefined}>{stamp(col.at)}</span>
+                {col.svc && <span className="mt-0.5 block text-[12.5px] font-medium normal-case tracking-normal">{col.svc}</span>}
+                <span className="mt-1.5 flex gap-3 text-[12.5px] font-bold normal-case tracking-normal print:hidden">
+                  <button type="button" onClick={() => onEdit(i)} aria-label={`Edit ${entryLabel} ${stamp(col.at)}`} className="underline underline-offset-2">Edit</button>
+                  <button type="button" onClick={() => onRemove(i)} aria-label={`Remove ${entryLabel} ${stamp(col.at)}`} className="underline underline-offset-2">Remove</button>
+                </span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <th scope="row" className="sticky left-0 z-[1] min-w-[200px] border-t border-[hsl(var(--card-border))] bg-[hsl(var(--muted))] px-4 py-3 text-left align-top text-[14.5px] font-bold text-[hsl(var(--primary))]">{r.label}</th>
+              {cols.map(({ col, i }) => (
+                <td key={i} className="min-w-[200px] border-t border-[hsl(var(--card-border))] px-4 py-3 align-top text-[14.5px] text-[hsl(var(--foreground))]">
+                  <Val v={col.f[r.key]} unit={r.unit} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
-function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
+function Empty({ text }: { text: string }) {
+  return <p className="px-6 py-8 text-center text-[14.5px] text-[hsl(var(--muted-foreground))]">{text}</p>;
+}
+
+/* ───────────── The "New examination" dialog ───────────── */
+type Mode = { kind: "new" } | { kind: Group; index: number };
+type Draft = {
+  at: string; svc: string; by: string;
+  exam: Record<string, string> | null; lab: Record<string, string> | null; mon: Record<string, string> | null;
+  vax: Record<VaxKey, string> | null; imgs: Img[];
+};
+
+function VisitDialog({ mode, sheet, subtitle, defaultService, defaultBy, onClose, onSubmit }: {
+  mode: Mode; sheet: Exam; subtitle: string; defaultService: string; defaultBy: string;
+  onClose: () => void; onSubmit: (d: Draft) => Promise<boolean>;
+}) {
+  const isNew = mode.kind === "new";
+  const base: Col | null = mode.kind === "new" ? null : sheet[mode.kind][mode.index] ?? null;
+  const [at, setAt] = useState(base?.at || nowLocal());
+  const [svc, setSvc] = useState(base?.svc ?? (isNew ? defaultService : ""));
+  const [by, setBy] = useState(base?.by ?? defaultBy);
+  const [exF, setExF] = useState<Record<string, string>>(mode.kind === "exam" ? deNA(base?.f) : {});
+  const [labF, setLabF] = useState<Record<string, string>>(mode.kind === "lab" ? deNA(base?.f) : {});
+  const [monF, setMonF] = useState<Record<string, string>>(mode.kind === "mon" ? deNA(base?.f) : {});
+  const [vax, setVax] = useState<Record<VaxKey, string>>({ ...sheet.vax });
+  const [rev, setRev] = useState({ exam: false, lab: mode.kind === "lab", mon: mode.kind === "mon", vax: false });
+  const [files, setFiles] = useState<{ id: string; file: File; kind: string }[]>([]);
+  const [errs, setErrs] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+
+  const scope = scopeFor(svc);
+  const hasVal = (f: Record<string, string>, k: string) => !!(f[k] ?? "").trim() && f[k] !== NA;
+  const examOn = (r: Row) => !scope || rev.exam || scope.exam.includes(r.key) || hasVal(exF, r.key);
+  const labOn = !scope || scope.lab || rev.lab;
+  const monOn = !scope || scope.mon || rev.mon;
+  const vaxOn = !scope || scope.vax || rev.vax;
+  const hiddenExam = EXAM_ROWS.filter((r) => !examOn(r));
+  const showExam = isNew || mode.kind === "exam";
+  const showLab = isNew || mode.kind === "lab";
+  const showMon = isNew || mode.kind === "mon";
+
+  const addPicked = (list: FileList | File[] | null) => {
+    Array.from(list ?? []).forEach((f) => {
+      const bad = checkFile(f);
+      if (bad) { toast.error(bad); return; }
+      setFiles((l) => [...l, { id: newId(), file: f, kind: isImageName(f.name) ? "X-ray" : "Lab result" }]);
+    });
+  };
+
+  const validate = () => {
+    const e = new Set<string>();
+    if (!at) e.add("at");
+    if (!by.trim() && showExam) e.add("by");
+    if (showExam) EXAM_ROWS.forEach((r) => { if (examOn(r) && numBad(r, exF[r.key] ?? "")) e.add(`ex|${r.key}`); });
+    return e;
+  };
+
+  const submit = async () => {
+    const e = validate();
+    setErrs(e);
+    if (e.size) return;
+    const draft: Draft = { at, svc: svc.trim(), by: by.trim(), exam: null, lab: null, mon: null, vax: null, imgs: [] };
+    if (showExam) {
+      const f: Record<string, string> = {};
+      EXAM_ROWS.forEach((r) => {
+        if (examOn(r)) { const v = (exF[r.key] ?? "").trim(); if (v) f[r.key] = v; } else f[r.key] = NA;
+      });
+      draft.exam = f;
+    }
+    if (showLab) {
+      if (labOn) { const f = nonEmpty(labF); if (Object.keys(f).length || mode.kind === "lab") draft.lab = f; }
+      else draft.lab = Object.fromEntries(LAB_ROWS.map((r) => [r.key, NA]));
+    }
+    if (showMon && monOn) {
+      const f = nonEmpty(monF);
+      if (Object.keys(f).length || mode.kind === "mon") draft.mon = f;
+    }
+    if (isNew && vaxOn) draft.vax = vax;
+    if (isNew) {
+      draft.imgs = files.map(({ id, file, kind }) => ({
+        id, name: file.name, kind, at, note: "", file, url: URL.createObjectURL(file),
+      }));
+    }
+    setBusy(true);
+    const ok = await onSubmit(draft);
+    setBusy(false);
+    if (ok) onClose();
+  };
+
+  const title = isNew ? "New examination"
+    : mode.kind === "exam" ? "Edit physical examination"
+    : mode.kind === "lab" ? "Edit laboratory results" : "Edit monitoring entry";
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      {/* Opaque on purpose (not workspace-card): a dialog must not show the page through it. */}
+      <DialogContent aria-describedby={undefined}
+        className={`!flex max-h-[94vh] max-w-[576px] flex-col gap-0 overflow-hidden rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] p-0 shadow-[0_24px_60px_-20px_hsl(220_45%_18%/.5)] [&>button]:hidden ${GOLD_BAR}`}>
+        <div className="shrink-0 px-8 pb-1 pt-9">
+          <DialogTitle style={SERIF} className="text-[26px] font-bold leading-8 text-[hsl(var(--primary))]">{title}</DialogTitle>
+          <p className="mt-2 text-[14.5px] leading-snug text-[hsl(var(--muted-foreground))]">{subtitle}{svc.trim() ? ` · ${svc.trim()}` : ""}</p>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-4 pt-4 [scrollbar-color:hsl(var(--border))_transparent] [scrollbar-width:thin]">
+          {isNew && (
+            <div className={NOTE_BOX}>
+              {scope
+                ? <>Booked service: <b>{svc.trim()}</b>. Fields that are not part of it are saved as <b>Not applicable</b>. </>
+                : <>Fields left blank are shown as <b>Not recorded</b>. </>}
+              Only the date and who attended are required.
+            </div>
+          )}
+
+          <p className={`${SEC} !mt-5`}>Visit</p>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="block min-w-0">
+              <span className={LBL}>Date &amp; time (required)</span>
+              <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className={`${FIELD} ${errs.has("at") ? BAD : ""}`} />
+            </label>
+            {showExam && (
+              <label className="block min-w-0">
+                <span className={LBL}>Attended by (required)</span>
+                <input type="text" value={by} maxLength={SHORT} onChange={(e) => setBy(e.target.value)} className={`${FIELD} ${errs.has("by") ? BAD : ""}`} />
+              </label>
+            )}
+          </div>
+          {showExam && (
+            <label className="mt-4 block">
+              <span className={LBL}>Booked service</span>
+              <input type="text" list="visit-services" value={svc} maxLength={SHORT} placeholder="e.g. Grooming"
+                onChange={(e) => setSvc(e.target.value)} className={FIELD} />
+              <datalist id="visit-services">{SERVICE_SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
+            </label>
+          )}
+
+          {isNew && (vaxOn ? (
+            <>
+              <p className={SEC}>Vaccines and prevention</p>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {VAX_FIELDS.map(({ key, label }) => (
+                  <label key={key} className={`block min-w-0 ${key === "deworm" ? "sm:col-span-2" : ""}`}>
+                    <span className={LBL}>{label}</span>
+                    <input type="text" value={vax[key]} maxLength={SHORT} placeholder="Date given"
+                      onChange={(e) => setVax((v) => ({ ...v, [key]: e.target.value }))} className={FIELD} />
+                  </label>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className={NA_ROW}>
+              <span><b className="text-[hsl(var(--primary))]">Vaccines and prevention</b> · Not applicable for {svc.trim()}</span>
+              <button type="button" onClick={() => setRev((r) => ({ ...r, vax: true }))} className={`${BTN_SM} ml-auto`}>Add anyway</button>
+            </div>
+          ))}
+
+          {showExam && (
+            <>
+              <p className={SEC}>Physical examination</p>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {dialogOrder(EXAM_ROWS.filter(examOn)).map((r) => (
+                  <label key={r.key} className={`block min-w-0 ${r.key === "integument" || (!r.line && r.type === "text" && (r.limit ?? 0) >= MID) ? "sm:col-span-2" : ""}`}>
+                    <span className={LBL}>{r.field ?? r.label}</span>
+                    <Control row={r} value={exF[r.key] ?? ""} label={r.label} bad={errs.has(`ex|${r.key}`)}
+                      onChange={(v) => setExF((f) => ({ ...f, [r.key]: v }))} />
+                  </label>
+                ))}
+              </div>
+              {hiddenExam.length > 0 && (
+                <div className={NA_ROW}>
+                  <span><b className="text-[hsl(var(--primary))]">Not applicable for {svc.trim()}:</b> {hiddenExam.map((r) => r.label.toLowerCase()).join(", ")}</span>
+                  <button type="button" onClick={() => { setRev((r) => ({ ...r, exam: true })); setExF((f) => deNA(f)); }} className={`${BTN_SM} ml-auto`}>Examine anyway</button>
+                </div>
+              )}
+            </>
+          )}
+
+          {showLab && (labOn ? (
+            <>
+              <p className={SEC}>Laboratory tests and diagnosis</p>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {LAB_ROWS.map((r) => (
+                  <label key={r.key} className={`block min-w-0 ${r.key === "dx" || r.key === "procedure" ? "sm:col-span-2" : ""}`}>
+                    <span className={LBL}>{r.label}</span>
+                    <Control row={r} value={labF[r.key] ?? ""} label={r.label} onChange={(v) => setLabF((f) => ({ ...f, [r.key]: v }))} />
+                  </label>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className={NA_ROW}>
+              <span><b className="text-[hsl(var(--primary))]">Laboratory tests and diagnosis</b> · Not applicable for {svc.trim()}</span>
+              <button type="button" onClick={() => { setRev((r) => ({ ...r, lab: true })); setLabF((f) => deNA(f)); }} className={`${BTN_SM} ml-auto`}>Add anyway</button>
+            </div>
+          ))}
+
+          {showMon && (monOn ? (
+            <>
+              <p className={SEC}>Monitoring and treatment plan</p>
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {MON_ROWS.map((r) => (
+                  <label key={r.key} className={`block min-w-0 ${r.key === "obs" || r.key === "med" || r.key === "dx" ? "sm:col-span-2" : ""}`}>
+                    <span className={LBL}>{r.label}</span>
+                    <Control row={r} value={monF[r.key] ?? ""} label={r.label} onChange={(v) => setMonF((f) => ({ ...f, [r.key]: v }))} />
+                  </label>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className={NA_ROW}>
+              <span><b className="text-[hsl(var(--primary))]">Monitoring and treatment plan</b> · Not applicable for {svc.trim()}</span>
+              <button type="button" onClick={() => setRev((r) => ({ ...r, mon: true }))} className={`${BTN_SM} ml-auto`}>Add anyway</button>
+            </div>
+          ))}
+
+          {isNew && (
+            <>
+              <p className={SEC}>Attachments (X-ray, lab results, photos)</p>
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+                onDragLeave={() => setDrag(false)}
+                onDrop={(e) => { e.preventDefault(); setDrag(false); addPicked(e.dataTransfer.files); }}
+                className={`mt-4 flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed p-6 text-center text-[14.5px] text-[hsl(var(--foreground))] transition ${drag ? "border-[hsl(var(--primary))] bg-[hsl(var(--muted))]" : "border-[hsl(var(--teal)/.45)] bg-[hsl(var(--secondary)/.45)]"}`}
+              >
+                <b>Drag files here</b>
+                <span>or</span>
+                <button type="button" onClick={() => picker.current?.click()} className={BTN_SM}>
+                  <Upload size={14} aria-hidden="true" /> Choose files
+                </button>
+                <span className="text-[13.5px] text-[hsl(var(--muted-foreground))]">JPG, PNG, PDF or Word · up to {MAX_IMAGE_MB} MB each · optional</span>
+                <input ref={picker} type="file" accept="image/jpeg,image/png,application/pdf,.doc,.docx" multiple hidden
+                  onChange={(e) => { addPicked(e.target.files); e.target.value = ""; }} />
+              </div>
+              {files.map((f) => (
+                <div key={f.id} className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--card-border))] px-3.5 py-2.5">
+                  <span className="min-w-0 flex-1 basis-[140px]">
+                    <b className="block break-all text-[14.5px] text-[hsl(var(--primary))]">{f.file.name}</b>
+                    <small className="text-[hsl(var(--muted-foreground))]">{(f.file.size / 1048576).toFixed(1)} MB</small>
+                  </span>
+                  <label className="w-[170px] shrink-0">
+                    <span className="sr-only">Type of {f.file.name}</span>
+                    <select value={f.kind} onChange={(e) => setFiles((l) => l.map((x) => (x.id === f.id ? { ...x, kind: e.target.value } : x)))}
+                      className={`${FIELD} !h-10 !px-3`}>
+                      {IMAGE_KINDS.map((k) => <option key={k}>{k}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" onClick={() => setFiles((l) => l.filter((x) => x.id !== f.id))} className={BTN_SM}>Remove</button>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] px-8 pb-7 pt-4">
+          {errs.size > 0 && <p role="alert" className="mr-auto text-[13.5px] font-bold text-[hsl(var(--destructive))]">Fix the highlighted fields.</p>}
+          <button type="button" onClick={onClose} disabled={busy} className={MODAL_BTN}>Cancel</button>
+          <button type="button" onClick={() => void submit()} disabled={busy} className={MODAL_P_CLASS}>
+            {busy ? <><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Saving…</> : isNew ? "Save examination" : "Save changes"}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+const MODAL_P_CLASS = MODAL_BTN_P;
+
+/* ── Entry point ──
+   embedded: the Medical Records page draws the header, so the chart leaves
+   out its own and drops the Back link.
+   newExamToken: the page's "+ New examination" button raises this number to
+   open the dialog.                                                        */
+export default function PatientChartDialog({ pet, onClose, embedded = false, newExamToken = 0, onDirtyChange }: {
+  pet: any | null; onClose: () => void; embedded?: boolean; newExamToken?: number;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  return pet
+    ? <Chart key={pet.id} pet={pet} onClose={onClose} embedded={embedded} newExamToken={newExamToken} onDirtyChange={onDirtyChange} />
+    : null;
+}
+
+function Chart({ pet, onClose, embedded, newExamToken, onDirtyChange }: {
+  pet: any; onClose: () => void; embedded: boolean; newExamToken: number; onDirtyChange?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const owner = pet.owner ?? {};
+  const meName = useAdminStore((s) => s.fullName);
+  const meTitle = useAdminStore((s) => s.title);
+  const me = meName ? (meTitle ? `${meTitle} ${meName}` : meName) : "";
 
   const [exams, setExams] = useState<Exam[]>([blankExam()]);
   const [active, setActive] = useState(0);
@@ -338,13 +671,12 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
     age: pet.age != null ? String(pet.age) : "", gender: pet.gender ?? "", neutered: pet.neutered ?? "",
   });
   const [editingDetails, setEditingDetails] = useState(false);
-  const [errors, setErrors] = useState<Set<string>>(new Set());
   const [dirty, setDirty] = useState(false);
   const [follow, setFollow] = useState<{ date: string; note: string }>({ date: "", note: "" });
   const savedFollow = useRef<{ date: string | null; setOn: string | null }>({ date: null, setOn: null });
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
+  const [dialog, setDialog] = useState<Mode | null>(null);
   const loadedAt = useRef<string | null>(null);
   const recordExists = useRef(false);
   const hydrated = useRef(false);
@@ -388,6 +720,12 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
     if (saved.updatedAt) setSavedAt(saved.updatedAt);
   }, [saved, isLoading, isError]);
 
+  /* Tell the page when there is unsaved work, so it can ask before switching patient. */
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* Warn before leaving with unsaved work. */
   useEffect(() => {
     if (!dirty) return;
@@ -398,78 +736,56 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
 
   /* Saving is blocked until the record has loaded, so nothing overwrites it. */
   const canEdit = !isLoading && !isError;
-  const current = exams[Math.min(active, exams.length - 1)];
+
+  /* The page's "+ New examination" button raises newExamToken. Only a change
+     after this chart appeared opens the dialog, so picking another patient
+     does not. */
+  const seenToken = useRef(newExamToken);
+  useEffect(() => {
+    if (newExamToken === seenToken.current) return;
+    seenToken.current = newExamToken;
+    if (canEdit) setDialog({ kind: "new" });
+  }, [newExamToken, canEdit]);
+
+  const sheetIdx = Math.min(active, exams.length - 1);
+  const current = exams[sheetIdx];
   const touch = () => setDirty(true);
 
   const patchExam = (id: string, fn: (e: Exam) => Exam) => {
     setExams((list) => list.map((e) => (e.id === id ? fn(e) : e)));
     touch();
   };
-  const clearError = (prefix: string) => setErrors((s) => {
-    if (![...s].some((k) => k.startsWith(prefix))) return s;
-    return new Set([...s].filter((k) => !k.startsWith(prefix)));
-  });
-
-  const setAt = (examId: string, group: Group, i: number, at: string) => {
-    patchExam(examId, (e) => ({ ...e, [group]: e[group].map((c, j) => (j === i ? { ...c, at } : c)) }));
-    clearError(`${examId}|${group}|${i}|at`);
-  };
-  const setCell = (examId: string, group: Group, i: number, key: string, v: string) => {
-    patchExam(examId, (e) => ({ ...e, [group]: e[group].map((c, j) => (j === i ? { ...c, f: { ...c.f, [key]: v } } : c)) }));
-    clearError(`${examId}|${group}|${i}|${key}`);
-  };
-  const addCol = (examId: string, group: Group) => patchExam(examId, (e) => ({ ...e, [group]: [...e[group], emptyCol()] }));
-  const removeCol = (examId: string, group: Group, i: number) => {
-    const ex = exams.find((e) => e.id === examId);
-    if (!ex) return;
-    const col = ex[group][i];
-    const hasData = !!col.at || Object.values(col.f).some((v: string) => v.trim());
-    if (hasData && !window.confirm(`Remove this ${group === "mon" ? "entry" : "column"} and everything entered in it?`)) return;
-    patchExam(examId, (e) => ({ ...e, [group]: e[group].filter((_, j) => j !== i) }));
-    clearError(`${examId}|${group}|`);
-  };
-
-  const addExam = () => {
-    const ex = blankExam();
-    setExams((list) => [...list, ex]);
-    setActive(exams.length);
-    touch();
-  };
-  const removeExam = (ex: Exam) => {
-    const hasData = [...ex.exam, ...ex.lab, ...ex.mon].some((c) => c.at || Object.values(c.f).some((v: string) => v.trim())) || ex.images.length > 0;
-    if (hasData && !window.confirm("Remove this examination and everything entered in it?")) return;
-    if (exams.length === 1) { setExams([blankExam()]); setActive(0); }
-    else { setExams((list) => list.filter((e) => e.id !== ex.id)); setActive(0); }
-    ex.images.forEach((im) => im.path && removedPaths.current.push(im.path));
-    touch();
-  };
-
-  const setVax = (examId: string, key: VaxKey, v: string) => patchExam(examId, (e) => ({ ...e, vax: { ...e.vax, [key]: v } }));
   const setInfo = (set: Dispatch<SetStateAction<Record<string, string>>>, key: string, v: string) => {
     set((p) => ({ ...p, [key]: v })); touch();
   };
+  const setVaxVal = (examId: string, key: VaxKey, v: string) => patchExam(examId, (e) => ({ ...e, vax: { ...e.vax, [key]: v } }));
 
-  /* ── Images and files: JPG, PNG, PDF or Word, up to MAX_IMAGE_MB ── */
+  const removeCol = (group: Group, i: number) => {
+    const col = current[group][i];
+    if (!col) return;
+    if (!window.confirm(`Remove ${group === "mon" ? "this entry" : "this column"} (${stamp(col.at)}) and everything entered in it?`)) return;
+    patchExam(current.id, (e) => ({ ...e, [group]: e[group].filter((_, j) => j !== i) }));
+  };
+
+  /* ── Images and files ── */
   const addFiles = (examId: string, files: FileList | File[] | null) => {
     Array.from(files ?? []).forEach((f) => {
-      if (!FILE_TYPES.includes(f.type)) { toast.error(`${f.name}: only JPG, PNG, PDF or Word files can be added.`); return; }
-      if (f.size > MAX_IMAGE_MB * 1024 * 1024) { toast.error(`${f.name}: larger than ${MAX_IMAGE_MB} MB.`); return; }
+      const bad = checkFile(f);
+      if (bad) { toast.error(bad); return; }
       patchExam(examId, (e) => ({
         ...e,
-        images: [...e.images, { id: newId(), name: f.name, kind: isImageName(f.name) ? "X-ray" : "Lab report", at: "", note: "", file: f, url: URL.createObjectURL(f) }],
+        images: [...e.images, { id: newId(), name: f.name, kind: isImageName(f.name) ? "X-ray" : "Lab result", at: "", note: "", file: f, url: URL.createObjectURL(f) }],
       }));
     });
   };
-  const editImg = (examId: string, imgId: string, patch: Partial<Img>) =>
-    patchExam(examId, (e) => ({ ...e, images: e.images.map((i) => (i.id === imgId ? { ...i, ...patch } : i)) }));
   const removeImg = (examId: string, img: Img) => {
+    if (!window.confirm(`Remove ${img.name}?`)) return;
     if (img.path) removedPaths.current.push(img.path);
     if (img.file && img.url) URL.revokeObjectURL(img.url);
     patchExam(examId, (e) => ({ ...e, images: e.images.filter((i) => i.id !== img.id) }));
   };
 
-  /* ── Images ──
-     Each image is downloaded once through the signed-in session, so the
+  /* Each image is downloaded once through the signed-in session, so the
      storage rules decide who can see it, and it never expires. */
   const fetchImage = async (path: string) => {
     const cached = blobUrls.current.get(path);
@@ -522,51 +838,38 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
   };
   useEffect(() => () => { blobUrls.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
-  /* ── Validation ── */
-  const validate = () => {
+  /* ── Validation (the dialog checks its own fields; this is the last guard) ── */
+  const validate = (list: Exam[]) => {
     const errs = new Set<string>();
-    const checkRows = (ex: Exam, group: Group, rows: Row[], cols: Col[]) => {
+    const check = (ex: Exam, group: Group, rows: Row[], cols: Col[]) => {
       cols.forEach((c, i) => {
         const prefix = `${ex.id}|${group}|${i}|`;
         const hasData = rows.some((r) => (c.f[r.key] ?? "").trim());
         if (hasData && !c.at) errs.add(`${prefix}at`);
-        rows.forEach((r) => {
-          const v = (c.f[r.key] ?? "").trim();
-          if (r.type !== "num" || !v) return;
-          const n = Number(v);
-          if (!/^\d+(\.\d+)?$/.test(v) || n < (r.min ?? -Infinity) || n > (r.max ?? Infinity)) errs.add(`${prefix}${r.key}`);
-        });
+        rows.forEach((r) => { if (numBad(r, c.f[r.key] ?? "")) errs.add(`${prefix}${r.key}`); });
       });
     };
-    exams.forEach((ex) => {
-      checkRows(ex, "exam", EXAM_ROWS, ex.exam);
-      checkRows(ex, "lab", LAB_ROWS, ex.lab);
-      checkRows(ex, "mon", MON_ROWS, ex.mon);
-    });
+    list.forEach((ex) => { check(ex, "exam", EXAM_ROWS, ex.exam); check(ex, "lab", LAB_ROWS, ex.lab); check(ex, "mon", MON_ROWS, ex.mon); });
     return errs;
   };
 
-  const save = async () => {
-    if (!canEdit || saving) return;
-    const errs = validate();
+  /* Saves the given examinations (the ones on screen unless told otherwise).
+     Returns true when the save went through. */
+  const save = async (list: Exam[] = exams): Promise<boolean> => {
+    if (!canEdit || saving) return false;
+    const errs = validate(list);
     if (errs.size) {
-      setErrors(errs);
-      const firstExamId = [...errs][0].split("|")[0];
-      const idx = exams.findIndex((e) => e.id === firstExamId);
-      if (idx >= 0) setActive(idx);
-      toast.error(describeErrors(errs, exams).slice(0, 3).join(" · "), { duration: 8000 });
-      return;
+      toast.error(describeErrors(errs, list).slice(0, 3).join(" · "), { duration: 8000 });
+      return false;
     }
 
     setSaving(true);
     const uploaded: string[] = [];
     try {
-      /* Built after the uploads below; the save step checks it atomically. */
-
       /* Upload new images first. If the save fails, these are removed again. */
       const pathFor = new Map<string, string>();
       const payload: StoredExam[] = [];
-      for (const ex of exams) {
+      for (const ex of list) {
         const images: StoredImg[] = [];
         for (const im of ex.images) {
           let path = im.path;
@@ -580,7 +883,13 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
           if (!path) continue;
           images.push({ id: im.id, name: im.name, kind: im.kind, at: im.at, note: im.note, path });
         }
-        payload.push({ id: ex.id, vax: ex.vax, exam: ex.exam, lab: ex.lab, mon: ex.mon, images });
+        payload.push({
+          id: ex.id, vax: ex.vax,
+          exam: ex.exam.filter((c) => !isEmptyCol(c)),
+          lab: ex.lab.filter((c) => !isEmptyCol(c)),
+          mon: ex.mon.filter((c) => !isEmptyCol(c)),
+          images,
+        });
       }
 
       const localToday = () => new Date().toLocaleDateString("en-CA");
@@ -623,11 +932,10 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
       }
       loadedAt.current = row.updated_at;
       savedFollow.current = { date: followBody.follow_up_date, setOn: followBody.follow_up_set_on };
-      setExams((list) => list.map((e) => ({
+      setExams(list.map((e) => ({
         ...e,
         images: e.images.map((im) => (pathFor.has(im.id) ? { ...im, path: pathFor.get(im.id), file: undefined } : im)),
       })));
-      setErrors(new Set());
       setDirty(false);
       setSavedAt(row.updated_at);
       /* Keep the owner record in step with the owner details on this chart. */
@@ -644,12 +952,39 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
       queryClient.invalidateQueries({ queryKey: ["medical-record", pet.id] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       toast.success("Medical record saved.");
+      return true;
     } catch (err: any) {
       if (uploaded.length) await supabase.storage.from(IMAGE_BUCKET).remove(uploaded).catch(() => {});
       toast.error(err?.message || "Couldn't save the record. Your entries are still on screen.");
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  /* Puts the dialog's entries into the current examination, then saves. */
+  const applyDraft = (mode: Mode, d: Draft) => {
+    const list = exams.map((ex, idx) => {
+      if (idx !== sheetIdx) return ex;
+      const next: Exam = { ...ex };
+      if (mode.kind === "new") {
+        if (d.exam) next.exam = [...ex.exam, { at: d.at, svc: d.svc || undefined, by: d.by || undefined, f: d.exam }];
+        if (d.lab) next.lab = [...ex.lab, { at: d.at, svc: d.svc || undefined, f: d.lab }];
+        if (d.mon) next.mon = [...ex.mon, { at: d.at, by: d.by || undefined, f: d.mon }];
+        if (d.vax) next.vax = d.vax;
+        next.images = [...ex.images, ...d.imgs];
+      } else {
+        const g = mode.kind;
+        const f = d[g] ?? {};
+        next[g] = ex[g].map((c, j) => {
+          if (j !== mode.index) return c;
+          const meta = g === "exam" ? { at: d.at, svc: d.svc || undefined, by: d.by || undefined } : { at: d.at };
+          return { ...c, ...meta, f };
+        });
+      }
+      return next;
+    });
+    return save(list);
   };
 
   const requestClose = () => {
@@ -657,292 +992,293 @@ function Chart({ pet, onClose }: { pet: any; onClose: () => void }) {
     onClose();
   };
 
-  const status = saving ? "Saving…" : dirty ? "Unsaved changes" : savedAt ? `Saved ${fmtStamp(savedAt)}` : "No changes yet";
+  /* ── What the tables show: columns with content, newest first (monitoring: oldest first) ── */
+  const view = (cols: Col[], asc = false): View[] =>
+    cols.map((col, i) => ({ col, i })).filter(({ col }) => !isEmptyCol(col))
+      .sort((a, b) => (asc ? 1 : -1) * a.col.at.localeCompare(b.col.at));
+  const examView = view(current.exam);
+  const labView = view(current.lab);
+  const monView = view(current.mon, true);
+  const subtitle = [pInfo.name || pet.name, breedLabel(pInfo)].filter(Boolean).join(", ") + (oInfo.name ? ` · ${oInfo.name}` : "");
+  const status = saving ? "Saving…" : dirty ? "Unsaved changes" : savedAt ? `Saved ${fmtStamp(savedAt)}` : "";
+  const sectionH = "mt-8 mb-3 text-[22px] font-bold leading-tight text-[hsl(var(--primary))]";
 
+  /* Page background and gradient come from AdminLayout, so no wrapper colours here. */
   return (
-    <div className="mx-auto w-full max-w-[1440px] px-5 pb-6 sm:px-8 lg:px-10"
-      onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); } }}>
+    <div className="text-[hsl(var(--foreground))]">
+      <div className={embedded ? "w-full pb-12" : "mx-auto w-full max-w-[1440px] px-5 pb-12 pt-6 sm:px-8 lg:px-10"}
+        onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); } }}>
 
-      {/* ── Patient header ── */}
-      <button type="button" onClick={requestClose}
-        className={`inline-flex min-h-11 items-center gap-1.5 rounded-md text-[14px] font-medium text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--foreground))] ${FOCUS_RING}`}>
-        <ArrowLeft size={16} aria-hidden="true" /> Back to appointments
-      </button>
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 pt-2">
-        <div className="flex min-w-0 items-center gap-4">
-          <div aria-hidden="true"
-            className="flex h-16 w-16 flex-none items-center justify-center rounded-full bg-[hsl(var(--primary))] text-[26px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_0_0_3px_#fff,0_0_0_5px_hsl(var(--accent))]">
-            {(pInfo.name || pet.name || "?").trim().charAt(0).toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <h2 className="break-words text-[32px] font-bold leading-[1.1] tracking-[-0.01em]">{pInfo.name || pet.name}</h2>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[14px] text-[hsl(var(--muted-foreground))]">
-              {pet.visit ? (
-                <>
-                  <span>{[pet.visit.service, pet.visit.when].filter(Boolean).join(", ")}</span>
-                  <span className={`rounded-full px-2.5 py-[3px] text-[12.5px] font-semibold ${
-                    pet.visit.status === "In progress" || pet.visit.status === "Completed"
-                      ? "bg-[#DDEFE6] text-[#17553B]"
-                      : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"}`}>
-                    {pet.visit.status}
-                  </span>
-                </>
-              ) : patientSummary(pInfo) ? <span>{patientSummary(pInfo)}</span> : null}
+        {!embedded && (
+          <>
+            <button type="button" onClick={requestClose}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl text-[14.5px] font-medium text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--primary))] print:hidden ${FOCUS_RING}`}>
+              <ArrowLeft size={16} aria-hidden="true" /> {pet.visit ? "Back to appointments" : "Back"}
+            </button>
+
+            {/* ── Page header ── */}
+            <header className="mt-1 flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0">
+                <h1 className="display-face text-[36px] font-extrabold leading-[1.15] text-[hsl(var(--primary))]">Medical Records</h1>
+                <p className="mt-1.5 text-[15px] text-[hsl(var(--muted-foreground))]">Physical examination form{status ? ` · ${status}` : ""}</p>
+              </div>
+              <button type="button" onClick={() => setDialog({ kind: "new" })} disabled={!canEdit} className={`${BTN_PAGE_P} print:hidden`}>
+                <Plus size={16} strokeWidth={2.6} aria-hidden="true" /> New examination
+              </button>
+            </header>
+          </>
+        )}
+
+        {/* ── Patient card ── */}
+        <section className={`${CARD} ${embedded ? "" : "mt-6 "}p-6 sm:px-7`} aria-label="Patient and owner details">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 style={SERIF} className="break-words text-[30px] font-bold leading-tight text-[hsl(var(--primary))]">{pInfo.name || pet.name}</h2>
+              {pet.visit && (
+                <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">
+                  {[pet.visit.service, pet.visit.when].filter(Boolean).join(", ")}{pet.visit.status ? ` · ${pet.visit.status}` : ""}
+                </p>
+              )}
+              {embedded && status && <p className="mt-1 text-[13.5px] text-[hsl(var(--muted-foreground))] print:hidden">{status}</p>}
+            </div>
+            <div className="flex gap-3 print:hidden">
+              <button type="button" className={BTN_PAGE} onClick={() => setEditingDetails((v) => !v)} disabled={!canEdit}>
+                {editingDetails ? "Done" : "Edit details"}
+              </button>
+              <button type="button" className={BTN_PAGE} onClick={() => window.print()}>Print form</button>
             </div>
           </div>
-        </div>
-        <button type="button" className={`${BTN} !h-11 px-5`} onClick={() => setEditingDetails((v) => !v)} disabled={!canEdit}>
-          {editingDetails ? "Done" : "Edit details"}
-        </button>
-      </div>
 
-      {/* ── Owner and patient ── */}
-      {editingDetails ? (
-        <section className={`${CARD} grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2 lg:grid-cols-4`} aria-label="Edit owner and patient details">
-          <Field label="Owner's name" value={oInfo.name ?? ""} onChange={(v) => setInfo(setOInfo, "name", v)} />
-          <Field label="Contact no." value={oInfo.phone ?? ""} onChange={(v) => setInfo(setOInfo, "phone", v)} />
-          <Field label="FB Messenger" value={oInfo.messenger ?? ""} onChange={(v) => setInfo(setOInfo, "messenger", v)} />
-          <Field label="Address" value={oInfo.address ?? ""} onChange={(v) => setInfo(setOInfo, "address", v)} />
-          <Field label="Pet's name" value={pInfo.name ?? ""} onChange={(v) => setInfo(setPInfo, "name", v)} />
-          <Field label="Species" value={pInfo.species ?? ""} onChange={(v) => setInfo(setPInfo, "species", v)} />
-          <Field label="Breed" value={pInfo.breed ?? ""} onChange={(v) => setInfo(setPInfo, "breed", v)} />
-          <Field label="Age / DOB" value={pInfo.age ?? ""} onChange={(v) => setInfo(setPInfo, "age", v)} />
-          <Field label="Sex" value={pInfo.gender ?? ""} onChange={(v) => setInfo(setPInfo, "gender", v)} />
-          <Field label="Neutered / spayed" value={pInfo.neutered ?? ""} onChange={(v) => setInfo(setPInfo, "neutered", v)} />
+          {editingDetails ? (
+            <div className="mt-5 grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Owner's name" value={oInfo.name ?? ""} onChange={(v) => setInfo(setOInfo, "name", v)} />
+              <Field label="Contact no." value={oInfo.phone ?? ""} onChange={(v) => setInfo(setOInfo, "phone", v)} />
+              <Field label="FB Messenger" value={oInfo.messenger ?? ""} onChange={(v) => setInfo(setOInfo, "messenger", v)} />
+              <Field label="Address" value={oInfo.address ?? ""} onChange={(v) => setInfo(setOInfo, "address", v)} />
+              <Field label="Pet's name" value={pInfo.name ?? ""} onChange={(v) => setInfo(setPInfo, "name", v)} />
+              <Field label="Species" value={pInfo.species ?? ""} onChange={(v) => setInfo(setPInfo, "species", v)} />
+              <Field label="Breed" value={pInfo.breed ?? ""} onChange={(v) => setInfo(setPInfo, "breed", v)} />
+              <Field label="Age / DOB" value={pInfo.age ?? ""} onChange={(v) => setInfo(setPInfo, "age", v)} />
+              <Field label="Sex" value={pInfo.gender ?? ""} onChange={(v) => setInfo(setPInfo, "gender", v)} />
+              <Field label="Neutered / spayed" value={pInfo.neutered ?? ""} onChange={(v) => setInfo(setPInfo, "neutered", v)} />
+              {VAX_FIELDS.map(({ key, label }) => (
+                <Field key={key} label={label} value={current.vax[key]} onChange={(v) => setVaxVal(current.id, key, v)} />
+              ))}
+            </div>
+          ) : (
+            <>
+              <dl className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-4 gap-y-4">
+                {([
+                  ["Owner's name", oInfo.name],
+                  ["Address", oInfo.address],
+                  ["Contact no. / FB Messenger", [fmtPhone(oInfo.phone), oInfo.messenger].filter(Boolean).join(" · ")],
+                  ["Species", pInfo.species],
+                  ["Breed", pInfo.breed],
+                  ["Age / DOB", ageLabel(pInfo.age)],
+                  ["Sex", pInfo.gender],
+                  ["Neutered / spayed", pInfo.neutered],
+                ] as [string, string | undefined][]).map(([k, v]) => (
+                  <div key={k} className="min-w-0">
+                    <dt className={LBL}>{k}</dt>
+                    <dd className="break-words text-[15px]"><Val v={v} /></dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+                {VAX_FIELDS.map(({ key, label }) => (
+                  <div key={key} className="rounded-xl border border-[hsl(var(--teal)/.25)] bg-[hsl(var(--secondary)/.45)] px-4 py-3">
+                    <span className={LBL}>{label}</span>
+                    <b className="text-[hsl(var(--primary))]"><Val v={current.vax[key]} /></b>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </section>
-      ) : (
-        <section aria-label="Patient and owner details" className={`${CARD} grid md:grid-cols-2`}>
-          <InfoPanel title="Patient" rows={[
-            { label: "Species", value: pInfo.species },
-            { label: "Breed", value: pInfo.breed },
-            { label: "Age", value: ageLabel(pInfo.age) },
-            { label: "Sex", value: pInfo.gender },
-            { label: "Neutered / spayed", value: pInfo.neutered },
-          ]} />
-          <InfoPanel divided title="Owner" rows={[
-            { label: "Name", value: oInfo.name },
-            { label: "Contact no.", value: fmtPhone(oInfo.phone), href: oInfo.phone ? `tel:${oInfo.phone.replace(/\s/g, "")}` : undefined },
-            { label: "Email", value: oInfo.email },
-            { label: "FB Messenger", value: oInfo.messenger },
-            { label: "Address", value: oInfo.address },
-          ]} />
-        </section>
-      )}
 
-      {/* ── Come back on ── */}
-      <section className={`${CARD} mt-4 flex flex-wrap items-end gap-x-5 gap-y-4 px-7 py-4`} aria-label="Come back on">
-        <div className="min-w-[200px] flex-1">
-          <h3 className="text-[16px] font-bold">Come back on</h3>
-          <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">One date per patient. Clears after the next visit.</p>
-        </div>
-        <label className="block min-w-0">
-          <span className="mb-1.5 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]">Date</span>
-          <input type="date" value={follow.date} disabled={!canEdit}
-            onChange={(e) => { setFollow((f) => ({ ...f, date: e.target.value })); touch(); }}
-            className={`${INPUT} !h-11 w-[180px]`} />
-        </label>
-        <label className="block min-w-[280px] flex-[2]">
-          <span className="mb-1.5 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]">Reason (optional)</span>
-          <input type="text" value={follow.note} maxLength={SHORT} placeholder="e.g. Recheck the skin in 10 days" disabled={!canEdit}
-            onChange={(e) => { setFollow((f) => ({ ...f, note: e.target.value })); touch(); }}
-            className={`${INPUT} !h-11`} />
-        </label>
-        {follow.date && (
-          <button type="button" className={`${BTN} !h-11`} disabled={!canEdit}
-            onClick={() => { setFollow({ date: "", note: "" }); touch(); }}>Clear</button>
+        {/* ── Come back on ── */}
+        <section className={`${CARD} mt-4 flex flex-wrap items-end gap-x-5 gap-y-4 px-7 py-5 print:hidden`} aria-label="Come back on">
+          <div className="min-w-[200px] flex-1">
+            <h3 className="text-[16px] font-bold text-[hsl(var(--primary))]">Come back on</h3>
+            <p className="mt-0.5 text-[13.5px] text-[hsl(var(--muted-foreground))]">One date per patient. Clears after the next visit.</p>
+          </div>
+          <label className="block min-w-0">
+            <span className={LBL}>Date</span>
+            <input type="date" value={follow.date} disabled={!canEdit}
+              onChange={(e) => { setFollow((f) => ({ ...f, date: e.target.value })); touch(); }}
+              className={`${FIELD} w-[180px]`} />
+          </label>
+          <label className="block min-w-[280px] flex-[2]">
+            <span className={LBL}>Reason (optional)</span>
+            <input type="text" value={follow.note} maxLength={SHORT} placeholder="e.g. Recheck the skin in 10 days" disabled={!canEdit}
+              onChange={(e) => { setFollow((f) => ({ ...f, note: e.target.value })); touch(); }}
+              className={FIELD} />
+          </label>
+          {follow.date && (
+            <button type="button" className={`${BTN_PAGE} !h-12`} disabled={!canEdit}
+              onClick={() => { setFollow({ date: "", note: "" }); touch(); }}>Clear</button>
+          )}
+        </section>
+
+        {/* ── Sheets (only when an older record has more than one) ── */}
+        {exams.length > 1 && (
+          <div className="mt-6 flex flex-wrap gap-2 print:hidden" role="group" aria-label="Sheets">
+            {exams.map((ex, i) => {
+              const d = fmtDate(firstDate(ex));
+              const on = i === sheetIdx;
+              return (
+                <button key={ex.id} type="button" aria-pressed={on} onClick={() => setActive(i)}
+                  className={`h-10 rounded-xl border px-4 text-[14px] font-bold transition ${FOCUS_RING} ${on ? `border-transparent ${BTN_NAVY}` : "border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))]"}`}>
+                  Sheet {i + 1}{d ? ` · ${d}` : ""}
+                </button>
+              );
+            })}
+          </div>
         )}
-      </section>
 
-      {/* ── Examinations and visits ── */}
-      <div className="mt-6 flex flex-wrap items-center gap-2 border-b border-[hsl(var(--border))] pb-4">
-        {exams.map((ex, i) => {
-          const d = fmtDate(firstDate(ex));
-          const on = i === active;
-          return (
-            <button key={ex.id} type="button" aria-pressed={on}
-              onClick={() => setActive(i)} className={TAB(on)}>
-              Examination {i + 1}{d ? ` · ${d}` : ""}
-            </button>
-          );
-        })}
-        <button type="button" onClick={addExam} className={`${BTN_ADD} !h-11`}>
-          <Plus size={14} strokeWidth={2.6} aria-hidden="true" /> New examination
-        </button>
-      </div>
+        {isLoading ? (
+          <div className={`${CARD} mt-6 flex items-center gap-2 p-6 text-[14.5px] text-[hsl(var(--muted-foreground))]`} role="status">
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading the record…
+          </div>
+        ) : isError ? (
+          <div className={`${CARD} mt-6 p-6 text-[14.5px]`} role="alert">
+            <p>Couldn&apos;t load this patient&apos;s record. Saving is off so existing data isn&apos;t overwritten.</p>
+            <p className="mt-1 text-[13px] text-[hsl(var(--muted-foreground))]">{(loadError as any)?.message}</p>
+            <button type="button" onClick={() => void refetch()} className="mt-2 font-bold text-[hsl(var(--primary))] hover:underline">Try again</button>
+          </div>
+        ) : (
+          <>
+            <p className="mt-8 text-[14px] text-[hsl(var(--muted-foreground))]">
+              <i>Not applicable</i> means the field was not part of the service booked for that visit. A blank in a field that was part of it shows as <i>Not recorded</i>.
+            </p>
 
-      {isLoading ? (
-        <div className={`${CARD} mt-4 flex items-center gap-2 p-6 text-[14px] text-[hsl(var(--muted-foreground))]`} role="status">
-          <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading the record…
-        </div>
-      ) : isError ? (
-        <div className={`${CARD} mt-4 p-6 text-[14px]`} role="alert">
-          <p>Couldn&apos;t load this patient&apos;s record. Saving is off so existing data isn&apos;t overwritten.</p>
-          <p className="mt-1 text-[12.5px] text-[hsl(var(--muted-foreground))]">{(loadError as any)?.message}</p>
-          <button type="button" onClick={() => void refetch()} className="mt-2 font-bold text-[hsl(var(--primary))] hover:underline">Try again</button>
-        </div>
-      ) : (
-        <>
-          {current && (
-            <div className="mt-4 space-y-5">
-              {/* Vaccines and deworming for this examination */}
-              <section className={CARD}>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] px-5 py-4">
-                  <div>
-                    <h3 className="text-[16px] font-bold">Vaccines and deworming</h3>
-                    <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">As of this examination.</p>
-                  </div>
-                </div>
-                <div className="grid gap-4 p-5 sm:grid-cols-3">
-                  {VAX_FIELDS.map(({ key, label }) => (
-                    <label key={key} className="block min-w-0">
-                      <span className="mb-1.5 block text-[12px] font-semibold text-[hsl(var(--muted-foreground))]">{label}</span>
-                      <input type="text" value={current.vax[key]} maxLength={SHORT}
-                        onChange={(e) => setVax(current.id, key, e.target.value)} className={INPUT} />
-                    </label>
-                  ))}
-                </div>
-              </section>
+            <h3 style={SERIF} className={`${sectionH} !mt-3`}>Physical examination</h3>
+            <div className={`${CARD} overflow-hidden`}>
+              {examView.length
+                ? <ReadGrid rows={EXAM_ROWS} cols={examView} entryLabel="examination"
+                    onEdit={(i) => setDialog({ kind: "exam", index: i })} onRemove={(i) => removeCol("exam", i)} />
+                : <Empty text="No physical examination recorded yet. Use New examination to add one." />}
+            </div>
 
-              <section className={CARD}>
-                <div className="border-b border-[hsl(var(--border))] px-5 py-4">
-                  <h3 className="text-[16px] font-bold">Physical examination</h3>
-                  <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">Each column is one checklist time.</p>
-                </div>
-                <GridTable rows={EXAM_ROWS} cols={current.exam}
-                  rowErrors={rowErrorsFor(errors, `${current.id}|exam|`)}
-                  onAt={(i, v) => setAt(current.id, "exam", i, v)}
-                  onCell={(i, k, v) => setCell(current.id, "exam", i, k, v)}
-                  onAddCol={() => addCol(current.id, "exam")}
-                  onRemoveCol={(i) => removeCol(current.id, "exam", i)}
-                  addLabel="Add checklist time" entryLabel="Check" />
-              </section>
+            <h3 style={SERIF} className={sectionH}>Laboratory tests, recommendation and diagnosis</h3>
+            <div className={`${CARD} overflow-hidden`}>
+              {labView.length
+                ? <ReadGrid rows={LAB_ROWS} cols={labView} entryLabel="lab results"
+                    onEdit={(i) => setDialog({ kind: "lab", index: i })} onRemove={(i) => removeCol("lab", i)} />
+                : <Empty text="No laboratory results recorded yet." />}
+            </div>
 
-              <section className={CARD}>
-                <div className="border-b border-[hsl(var(--border))] px-5 py-4">
-                  <h3 className="text-[16px] font-bold">Laboratory tests, recommendation and diagnosis</h3>
-                  <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">Each column is one set of results.</p>
-                </div>
-                <GridTable rows={LAB_ROWS} cols={current.lab}
-                  rowErrors={rowErrorsFor(errors, `${current.id}|lab|`)}
-                  onAt={(i, v) => setAt(current.id, "lab", i, v)}
-                  onCell={(i, k, v) => setCell(current.id, "lab", i, k, v)}
-                  onAddCol={() => addCol(current.id, "lab")}
-                  onRemoveCol={(i) => removeCol(current.id, "lab", i)}
-                  addLabel="Add results column" entryLabel="Result" />
-
-                <div className="border-t border-[hsl(var(--border))] p-5">
-                  <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <h4 className="text-[15px] font-bold">Images and files</h4>
-                      <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">JPG, PNG, PDF or Word, up to {MAX_IMAGE_MB} MB each. Only staff can open them.</p>
-                    </div>
-                    <button type="button" onClick={() => fileInput.current?.click()} className={BTN}>
-                      <Upload size={16} aria-hidden="true" /> Add file
-                    </button>
-                  </div>
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => { e.preventDefault(); setDragOver(false); addFiles(current.id, e.dataTransfer.files); }}
-                    className={`rounded-[12px] border-[1.5px] border-dashed p-4 transition ${dragOver ? "border-[hsl(var(--primary))] bg-[hsl(var(--muted))]" : "border-[hsl(var(--border))]"}`}
-                  >
-                    {current.images.length === 0 ? (
-                      <p className="py-4 text-center text-[14px] text-[hsl(var(--muted-foreground))]">Drop files here, or use Add file.</p>
+            <div className="mt-8 mb-3 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h3 style={SERIF} className="text-[22px] font-bold leading-tight text-[hsl(var(--primary))]">Attachments</h3>
+                <p className="mt-1 text-[14px] text-[hsl(var(--muted-foreground))]">X-ray images, lab result files and photos, kept with this record. JPG, PNG, PDF or Word, up to {MAX_IMAGE_MB} MB each. Only staff can open them.</p>
+              </div>
+              <button type="button" onClick={() => fileInput.current?.click()} className={`${BTN_PAGE} print:hidden`}>
+                <Upload size={16} aria-hidden="true" /> Add files
+              </button>
+              <input ref={fileInput} type="file" accept="image/jpeg,image/png,application/pdf,.doc,.docx" multiple hidden
+                onChange={(e) => { addFiles(current.id, e.target.files); e.target.value = ""; }} />
+            </div>
+            {current.images.length === 0 ? (
+              <div className={CARD}><Empty text="No files attached." /></div>
+            ) : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+                {current.images.map((im) => (
+                  <article key={im.id} className={`${CARD} overflow-hidden`}>
+                    {isImageName(im.name) && im.url ? (
+                      <button type="button" onClick={() => void openImage(im)} aria-label={`Open ${im.name} full size`} className="block w-full">
+                        <img src={im.url} alt={im.name} onError={() => retryImage(im)} className="h-[130px] w-full bg-black object-cover" />
+                      </button>
                     ) : (
-                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        {current.images.map((im) => (
-                          <div key={im.id} className="overflow-hidden rounded-[10px] border border-[hsl(var(--border))] bg-white">
-                            {!isImageName(im.name) ? (
-                              <button type="button" onClick={() => void openImage(im)} aria-label={`Download ${im.name}`}
-                                className={`flex h-40 w-full flex-col items-center justify-center gap-2 bg-[hsl(var(--muted)/.5)] text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}>
-                                <FileText size={32} aria-hidden="true" />
-                                <span className="text-[13px] font-semibold text-[hsl(var(--foreground))]">Download file</span>
-                              </button>
-                            ) : im.url ? (
-                              <button type="button" onClick={() => void openImage(im)} aria-label={`Open ${im.name} full size`} className="block w-full">
-                                <img src={im.url} alt={im.name} onError={() => retryImage(im)} className="h-40 w-full bg-black object-cover" />
-                              </button>
-                            ) : (
-                              <div className="grid h-40 place-items-center bg-[hsl(var(--muted))] text-[13px] text-[hsl(var(--muted-foreground))]">
-                                <div className="text-center">
-                                  <p>Preview unavailable</p>
-                                  {im.path && <button type="button" onClick={() => retryImage(im)} className="mt-1 font-bold text-[hsl(var(--primary))] hover:underline">Try again</button>}
-                                </div>
-                              </div>
-                            )}
-                            <div className="grid gap-2 p-3">
-                              <div className="flex items-center justify-between gap-2 text-[13px]">
-                                <span className="truncate font-semibold" title={im.name}>{im.name}</span>
-                                <button type="button" onClick={() => removeImg(current.id, im)} aria-label={`Remove ${im.name}`}
-                                  className={`rounded-md p-1 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--destructive))] ${FOCUS_RING}`}>
-                                  <X size={14} aria-hidden="true" />
-                                </button>
-                              </div>
-                              <select value={im.kind} aria-label="Image type" onChange={(e) => editImg(current.id, im.id, { kind: e.target.value })} className={INPUT}>
-                                {IMAGE_KINDS.map((k) => <option key={k}>{k}</option>)}
-                              </select>
-                              <input type="datetime-local" value={im.at} aria-label="Image date and time"
-                                onChange={(e) => editImg(current.id, im.id, { at: e.target.value })} className={INPUT} />
-                              <input type="text" value={im.note} maxLength={MID} placeholder="Note (optional)" aria-label="Image note"
-                                onChange={(e) => editImg(current.id, im.id, { note: e.target.value })} className={INPUT} />
-                            </div>
-                          </div>
-                        ))}
+                      <div className="flex h-[130px] items-center justify-center bg-gradient-to-br from-[hsl(var(--secondary))] to-[hsl(var(--muted))] text-[13px] text-[hsl(var(--muted-foreground))]" role="img"
+                        aria-label={isImageName(im.name) ? "Preview unavailable" : "File"}>
+                        {isImageName(im.name)
+                          ? <span className="text-center">Preview unavailable{im.path && <button type="button" onClick={() => retryImage(im)} className="mt-1 block w-full font-bold text-[hsl(var(--primary))] hover:underline">Try again</button>}</span>
+                          : <b className="inline-flex items-center gap-1.5 rounded-md border border-[#C4605A] bg-[hsl(var(--card))] px-3 py-1.5 text-[#8A2A24]"><FileText size={14} aria-hidden="true" />{(im.name.split(".").pop() ?? "FILE").toUpperCase()}</b>}
                       </div>
                     )}
-                  </div>
-                  <input ref={fileInput} type="file" accept="image/jpeg,image/png,application/pdf,.doc,.docx" multiple hidden
-                    onChange={(e) => { addFiles(current.id, e.target.files); e.target.value = ""; }} />
-                </div>
-              </section>
-
-              <section className={CARD}>
-                <div className="border-b border-[hsl(var(--border))] px-5 py-4">
-                  <h3 className="text-[16px] font-bold">Monitoring and treatment plan</h3>
-                  <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">Each column is one monitoring or treatment entry.</p>
-                </div>
-                <GridTable rows={MON_ROWS} cols={current.mon}
-                  rowErrors={rowErrorsFor(errors, `${current.id}|mon|`)}
-                  onAt={(i, v) => setAt(current.id, "mon", i, v)}
-                  onCell={(i, k, v) => setCell(current.id, "mon", i, k, v)}
-                  onAddCol={() => addCol(current.id, "mon")}
-                  onRemoveCol={(i) => removeCol(current.id, "mon", i)}
-                  addLabel="Add entry" entryLabel="Entry" />
-              </section>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[hsl(var(--border))] bg-white px-5 py-4">
-                <button type="button" onClick={() => removeExam(current)} className={`${BTN} text-[hsl(var(--destructive))]`}>
-                  Remove examination
-                </button>
-                <div className="flex flex-wrap items-center gap-4">
-                  <div className="text-right">
-                    <p role="status" aria-live="polite" className={`text-[13px] ${dirty ? "font-bold text-[hsl(40_70%_30%)]" : "text-[hsl(var(--muted-foreground))]"}`}>{status}</p>
-                    <p className="text-[12px] text-[hsl(var(--muted-foreground))]">Saves every examination for this patient.</p>
-                  </div>
-                  <button type="button" className={BTN_PRIMARY} disabled={!dirty || saving} onClick={() => void save()}>
-                    {saving && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
-                    {saving ? "Saving…" : "Save record"}
-                  </button>
-                </div>
+                    <div className="p-3.5">
+                      <b className="block break-all text-[14.5px] text-[hsl(var(--primary))]" title={im.name}>{im.name}</b>
+                      <span className="mt-0.5 block text-[13px] text-[hsl(var(--muted-foreground))]">
+                        {im.kind}{fmtDate(im.at) ? ` · ${fmtDate(im.at)}` : ""}
+                      </span>
+                      {im.note && <span className="mt-0.5 block break-words text-[13px] text-[hsl(var(--muted-foreground))]">{im.note}</span>}
+                      <div className="mt-2.5 flex flex-wrap gap-2 print:hidden">
+                        <button type="button" onClick={() => void openImage(im)} className={BTN_SM}>View</button>
+                        <button type="button" onClick={() => void downloadFile(im)} className={BTN_SM}>Download</button>
+                        <button type="button" onClick={() => removeImg(current.id, im)} aria-label={`Remove ${im.name}`} className="inline-flex h-9 items-center px-1 text-[13.5px] font-bold text-[hsl(var(--destructive))] underline underline-offset-2">Remove</button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
               </div>
-            </div>
-          )}
-        </>
-      )}
+            )}
 
+            <h3 style={SERIF} className={sectionH}>Monitoring and treatment plan</h3>
+            <div className={`${CARD} overflow-hidden`}>
+              {monView.length ? (
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full min-w-[900px] border-collapse">
+                    <thead className="bg-[hsl(var(--primary))]">
+                      <tr>
+                        {["Date & time", "Temp & wgt", "Diagnosis", "Observations", "Medications / procedure", "Dosage & frequency", "Remarks"].map((h) => (
+                          <th key={h} scope="col" className={TH_HEAD}>{h}</th>
+                        ))}
+                        <th scope="col" className={`${TH_HEAD} print:hidden`}><span className="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {monView.map(({ col, i }) => (
+                        <tr key={i}>
+                          <td className="border-t border-[hsl(var(--card-border))] px-4 py-3 align-top text-[14.5px]">{stamp(col.at)}</td>
+                          {MON_ROWS.map((r) => (
+                            <td key={r.key} className="border-t border-[hsl(var(--card-border))] px-4 py-3 align-top text-[14.5px]"><Val v={col.f[r.key]} /></td>
+                          ))}
+                          <td className="whitespace-nowrap border-t border-[hsl(var(--card-border))] px-4 py-3 align-top text-[13.5px] font-bold print:hidden">
+                            <button type="button" onClick={() => setDialog({ kind: "mon", index: i })} className="mr-3 text-[hsl(var(--primary))] underline underline-offset-2">Edit</button>
+                            <button type="button" onClick={() => removeCol("mon", i)} className="text-[hsl(var(--destructive))] underline underline-offset-2">Remove</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <Empty text="No monitoring or treatment entries yet." />}
+            </div>
+
+            {(dirty || saving) && (
+              /* Opaque on purpose: this bar floats over the page content. */
+              <div className="sticky bottom-4 z-10 mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[hsl(var(--primary)/.25)] bg-[hsl(var(--card))] px-5 py-3.5 shadow-[0_8px_24px_-12px_hsl(220_45%_18%/.4)] print:hidden">
+                <p role="status" aria-live="polite" className="text-[14px] font-bold text-[hsl(40_70%_26%)]">
+                  {saving ? "Saving…" : "You have unsaved changes."}
+                </p>
+                <button type="button" className={BTN_PAGE_P} disabled={saving} onClick={() => void save()}>
+                  {saving && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
+                  {saving ? "Saving…" : "Save record"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {dialog && current && (
+        <VisitDialog
+          mode={dialog}
+          sheet={current}
+          subtitle={subtitle}
+          defaultService={pet.visit?.service ?? ""}
+          defaultBy={me}
+          onClose={() => setDialog(null)}
+          onSubmit={(d) => applyDraft(dialog, d)}
+        />
+      )}
     </div>
   );
 }
 
-/* Errors for one group, keyed by `${index}|${field}` for the table to read. */
-function rowErrorsFor(errors: Set<string>, prefix: string) {
-  const out = new Set<string>();
-  errors.forEach((k) => { if (k.startsWith(prefix)) out.add(k.slice(prefix.length)); });
-  return out;
-}
-
 /* Plain-language list of what needs fixing, e.g.
-   "Examination 1, Physical examination check 2: add the date & time". */
+   "Sheet 1, Physical examination check 2: add the date & time". */
 function describeErrors(errs: Set<string>, exams: Exam[]): string[] {
   const groupName: Record<string, string> = { exam: "Physical examination", lab: "Lab results", mon: "Monitoring" };
   const entryName: Record<string, string> = { exam: "check", lab: "result", mon: "entry" };
@@ -950,37 +1286,9 @@ function describeErrors(errs: Set<string>, exams: Exam[]): string[] {
   return [...errs].map((key) => {
     const [examId, group, idx, field] = key.split("|");
     const n = exams.findIndex((e) => e.id === examId) + 1;
-    const where = `Examination ${n}, ${groupName[group]} ${entryName[group]} ${Number(idx) + 1}`;
+    const where = `Sheet ${n}, ${groupName[group]} ${entryName[group]} ${Number(idx) + 1}`;
     if (field === "at") return `${where}: add the date & time`;
     const label = rowsByGroup[group]?.find((r) => r.key === field)?.label ?? field;
     return `${where}, ${label}: value is outside the allowed range`;
   });
-}
-
-/* Read-only details: label on the left, value on the right. Two of these sit
-   side by side inside one shared card; `divided` adds the line between them. */
-function InfoPanel({ title, rows, divided }: {
-  title: string;
-  rows: { label: string; value?: string | null; href?: string }[];
-  divided?: boolean;
-}) {
-  return (
-    <div role="group" aria-label={title}
-      className={`min-w-0 px-7 pb-2 pt-5 ${divided ? "border-t border-[hsl(var(--border))] md:border-l md:border-t-0" : ""}`}>
-      <h3 className="mb-1 text-[16px] font-bold">{title}</h3>
-      <dl>
-        {rows.map((r) => (
-          <div key={r.label}
-            className="grid grid-cols-[112px_1fr] gap-3 border-t border-[hsl(var(--border))] py-3 sm:grid-cols-[140px_1fr]">
-            <dt className="text-[14px] text-[hsl(var(--muted-foreground))]">{r.label}</dt>
-            <dd className={`min-w-0 break-words text-[15px] ${r.value ? "font-medium" : "text-[hsl(var(--muted-foreground))]"}`}>
-              {r.value ? (
-                r.href ? <a href={r.href} className="font-semibold underline underline-offset-[3px]">{r.value}</a> : r.value
-              ) : "Not recorded"}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
 }

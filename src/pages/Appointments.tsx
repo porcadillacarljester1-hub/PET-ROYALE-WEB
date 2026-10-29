@@ -24,52 +24,78 @@ import autoTable from "jspdf-autotable";
 // xlsx-js-style is SheetJS with cell styles and frozen panes. Install: npm i xlsx-js-style
 import * as XLSX from "xlsx-js-style";
 import {
-  Plus, Search, CalendarDays, CalendarCheck, ChevronLeft, ChevronRight, FileSpreadsheet, Download, X, Check,
-  Clock3, Loader2, AlertTriangle, ChevronDown, MoreVertical,
+  Plus, Search, CalendarDays, ChevronLeft, ChevronRight, FileSpreadsheet, Download, Check,
+  Clock3, Loader2, AlertTriangle, ChevronDown,
 } from "lucide-react";
+import { NotificationBell } from "@/components/NotificationBell";
 import { RangePicker, clinicNow, clinicToday, daysBetween, fmtDisplay } from "@/components/RangePicker";
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-const PILL_ICON: Record<string, React.ElementType> = {
-  Completed: Check, "In progress": CalendarCheck, Waiting: Clock3, Cancelled: X,
-  Paid: Check, "Not billed": Clock3, "No amount": Clock3, Partial: Clock3, Unpaid: Clock3,
+/* ── Look of this screen: navy, gold, white and teal, serif headings ── */
+const SERIF = {
+  fontFamily: '"Source Serif 4","Source Serif Pro","Libre Baskerville",Georgia,"Times New Roman",serif',
+} as const;
+/* Thin gold strip across the top of a dialog card (the dialog is already position:fixed, so no `relative`). */
+const GOLD_BAR =
+  "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:z-10 before:h-[5px] before:bg-gradient-to-r before:from-[#B8913A] before:via-[#EBD07F] before:to-[#B8913A] before:content-['']";
+const BTN_NAVY =
+  "bg-gradient-to-b from-[#22417F] to-[#0E2247] text-white shadow-[0_2px_6px_rgb(14_34_71/.28)]";
+/* Navy into teal, matching the sidebar. The gold rule under it stays. */
+const TABLE_HEAD_BG = "linear-gradient(90deg, #0B1F3F 0%, #0F4C5C 100%)";
+const FIELD =
+  "h-11 w-full min-w-0 rounded-lg border border-[#8FB5B3] bg-white px-3.5 text-[14.5px] text-[#12264F] placeholder:text-[#8A93A3] transition focus:border-[#14295A] focus:outline-none focus:ring-2 focus:ring-[#C9A24A]/30";
+const SELECT_GOLD =
+  "h-12 w-full appearance-none rounded-lg border border-[#D9C07A] bg-white px-4 pr-10 text-[15px] text-[#12264F] transition focus:border-[#14295A] focus:outline-none focus:ring-2 focus:ring-[#C9A24A]/30";
+const NOTE_BOX =
+  "rounded-lg border border-[#E9D9A8] bg-[#FBF3DF] px-4 py-3 text-[14.5px] leading-snug text-[#2B2B2B]";
+const BTN_TEAL =
+  "border border-[#0B6E6D] bg-[#0B6E6D] text-white hover:brightness-110";
+const MODAL_BTN =
+  "h-11 rounded-lg border border-[#14295A] bg-white px-6 text-[15px] font-bold text-[#14295A] transition hover:bg-[#E8F4F3] disabled:opacity-40";
+const MODAL_BTN_P =
+  `inline-flex h-11 items-center justify-center gap-2 rounded-lg px-6 text-[15px] font-bold transition hover:brightness-110 disabled:opacity-50 disabled:shadow-none ${BTN_NAVY}`;
+
+const PILL_STYLE: Record<string, string> = {
+  Completed: "border-solid border-[#5E9A74] bg-[#E8F4EC] text-[#1E5A38]",
+  Confirmed: "border-solid border-[#2F4B86] bg-[#E8EEF9] text-[#1B3875]",
+  Pending: "border-dashed border-[#C7A04A] bg-[#FCF3DB] text-[#7A5712]",
+  Cancelled: "border-solid border-[#C4605A] bg-[#FCE9E7] text-[#8A2A24]",
 };
 
-/* Soft filled chips, one colour per state: status and billing. */
-const SOFT: Record<string, string> = {
-  Completed: "bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]",
-  "In progress": "bg-[hsl(168_35%_89%)] text-[hsl(168_38%_24%)]",
-  Waiting: "bg-[hsl(40_80%_90%)] text-[hsl(40_70%_26%)]",
-  Cancelled: "bg-[hsl(12_70%_93%)] text-[hsl(12_58%_36%)]",
-  Paid: "bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]",
-  "Not billed": "bg-[hsl(40_80%_90%)] text-[hsl(40_70%_26%)]",
-  "No amount": "bg-[hsl(40_80%_90%)] text-[hsl(40_70%_26%)]",
-  Partial: "bg-[hsl(40_80%_90%)] text-[hsl(40_70%_26%)]",
-  Unpaid: "bg-[hsl(12_70%_93%)] text-[hsl(12_58%_36%)]",
-};
-const MUTED_CHIP = "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]";
-
-/* `quiet` shows the neutral grey version (a pending visit has nothing to bill yet). */
-function Chip({ label, quiet }: { label: string; quiet?: boolean }) {
-  const Icon = PILL_ICON[label];
+function StatusPill({ label, title }: { label: string; title?: string }) {
   return (
     <span
-      className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-bold ${
-        quiet ? MUTED_CHIP : SOFT[label] ?? MUTED_CHIP
+      title={title}
+      className={`inline-flex h-[24px] items-center whitespace-nowrap rounded-full border px-2.5 text-[12.5px] font-medium ${
+        PILL_STYLE[label] ?? "border-solid border-[#C5D3D3] bg-[#EAF1F1] text-[#5F6B7D]"
       }`}
     >
-      {Icon && <Icon size={13} strokeWidth={3} aria-hidden="true" />}
       {label}
     </span>
   );
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  incoming: "Waiting", confirmed: "In progress", completed: "Completed", cancelled: "Cancelled",
+  incoming: "Pending", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled",
 };
 
-const FILTERS = ["All", "Waiting", "In progress", "Completed", "Cancelled"] as const;
+const FILTERS = ["All", "Pending", "Confirmed", "Completed", "Cancelled"] as const;
+
+/* "Persian cat", "Shih Tzu": the breed, with "cat" added for cats, else the species. */
+function petDetailLabel(apt: any, profileBreed?: string | null) {
+  const species = String(apt?.pet_species || "").trim();
+  const breed = String(apt?.pet_breed || profileBreed || "").trim();
+  if (!breed) return species;
+  return /^cat$/i.test(species) && !/cat/i.test(breed) ? `${breed} cat` : breed;
+}
+
+/* "Luna, Persian cat · Angelica Reyes · Grooming, 10:00 AM" */
+function visitLine(apt: Appointment, petDetail: string, extra?: string) {
+  const pet = [apt.pet_name, petDetail].filter(Boolean).join(", ");
+  const when = [apt.service, apt.scheduled_time ? fmtSlot(apt.scheduled_time) : ""].filter(Boolean).join(", ");
+  return [pet, titleCase(apt.client_name), when, extra].filter(Boolean).join(" · ");
+}
 
 const PAGE_SIZE = 10;
 
@@ -327,7 +353,7 @@ async function slotProblem(
   date: string,
   time: string,
   excludeId?: string,
-  opts?: { allowPast?: boolean; onlyConfirmed?: boolean; service?: string; checkHours?: boolean }
+  opts?: { allowPast?: boolean; onlyConfirmed?: boolean; service?: string; services?: string[]; checkHours?: boolean }
 ): Promise<string> {
   if (!date || !time) return "Pick a date and a time.";
   if (!opts?.allowPast && slotPassed(date, time)) {
@@ -338,9 +364,15 @@ async function slotProblem(
     opts?.service ? fetchBookingCats() : Promise.resolve([] as BookingCat[]),
   ]);
   const cat = opts?.service ? findCat(cats, opts.service) : undefined;
-  if (opts?.checkHours && cat) {
-    const p = hoursProblem(cat, date, time);
-    if (p) return p;
+  /* Several services at one visit: the time must suit every one of them. */
+  const hoursList: BookingCat[] = opts?.services?.length
+    ? (opts.services.map((n) => findCat(cats, n)).filter(Boolean) as BookingCat[])
+    : cat ? [cat] : [];
+  if (opts?.checkHours) {
+    for (const c of hoursList) {
+      const p = hoursProblem(c, date, time);
+      if (p) return p;
+    }
   }
   const clash = findClash(
     rows.filter((r) => r.id !== excludeId),
@@ -395,59 +427,6 @@ function TimeSlotSelect({
   );
 }
 
-/* Floating-label fields: the label sits inside the field and moves up
-   once there is something in it, like the sign-in form in the app. */
-const FLOAT_BOX =
-  "w-full rounded-[16px] border-[1.5px] border-[hsl(var(--input))] bg-[hsl(var(--card))] text-[16px] font-medium transition focus:border-[hsl(var(--primary))] focus:outline-none";
-const FLOAT_LABEL_UP = "pointer-events-none absolute left-4 top-2 text-[13px] font-medium leading-4 text-[hsl(var(--muted-foreground))]";
-
-function FloatInput({
-  label, value, onChange, type = "text", className = "", ...rest
-}: {
-  label: string; value: string; onChange: (v: string) => void; type?: string; className?: string;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
-  return (
-    <div className={`relative ${className}`}>
-      <input
-        {...rest}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder=" "
-        aria-label={label}
-        className={`peer h-14 ${FLOAT_BOX} px-4 pb-1.5 pt-6`}
-      />
-      <span
-        className="pointer-events-none absolute left-4 top-[16px] text-[16px] leading-6 text-[hsl(var(--muted-foreground))] transition-all peer-focus:top-2 peer-focus:text-[13px] peer-focus:leading-4 peer-[:not(:placeholder-shown)]:top-2 peer-[:not(:placeholder-shown)]:text-[13px] peer-[:not(:placeholder-shown)]:leading-4"
-      >
-        {label}
-      </span>
-    </div>
-  );
-}
-
-function FloatSelect({
-  label, value, onChange, children, className = "",
-}: {
-  label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
-  children: React.ReactNode; className?: string;
-}) {
-  return (
-    <div className={`relative ${className}`}>
-      <select
-        value={value}
-        onChange={onChange}
-        aria-label={label}
-        className={`h-14 appearance-none ${FLOAT_BOX} pb-1 pl-4 pr-10 pt-6`}
-      >
-        {children}
-      </select>
-      <span className={FLOAT_LABEL_UP}>{label}</span>
-      <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-    </div>
-  );
-}
-
 /* Phone numbers are checked against each country's real mobile format,
    so a made-up number like 12345 or 0000000000 is rejected. Stored as
    +<country code><number> (for example +639171234567). */
@@ -494,15 +473,36 @@ function normalizePhone(countryCode: string, raw: string) {
 /* Time grid for one service, built from the same rules as the mobile app.
    A time that's already booked or (today) has already passed can't be
    picked and says so on the tile. */
+/* The services picked for one visit, as their active service rows. */
+function pickedCats(cats: BookingCat[], names: string[]): BookingCat[] {
+  return names.map((n) => activeCat(cats, n)).filter(Boolean) as BookingCat[];
+}
+/* Only the times every one of those services offers. */
+function sharedSlots(list: BookingCat[]): string[] {
+  if (list.length === 0) return TIME_SLOTS;
+  return list
+    .map(buildDaySlots)
+    .reduce((a, b) => a.filter((x) => b.some((y) => timeToMinutes(y) === timeToMinutes(x))));
+}
+
 function TimeSlotGrid({
-  date, value, onChange, service,
-}: { date: string; value: string; onChange: (v: string) => void; service?: string }) {
+  date, value, onChange, service, services, compact = false,
+}: {
+  date: string; value: string; onChange: (v: string) => void; service?: string;
+  /* Set when several services are booked together. */
+  services?: string[];
+  /* One column, for the narrow side of the walk-in calendar. */
+  compact?: boolean;
+}) {
   const { data: booked = [] } = useDayBookings(date);
   const { data: cats = [], isLoading } = useBookingCats();
 
-  const cat = activeCat(cats, service);
-  const slots = cat ? buildDaySlots(cat) : TIME_SLOTS;
-  const closed = !!(cat && date && isClosedDay(date, cat));
+  const single = activeCat(cats, service);
+  const list = services && services.length ? pickedCats(cats, services) : single ? [single] : [];
+  const cat = list.length === 1 ? list[0] : undefined;
+  const slots = list.length ? sharedSlots(list) : TIME_SLOTS;
+  const closedCat = date ? list.find((c) => isClosedDay(date, c)) : undefined;
+  const closed = !!closedCat;
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const isToday = date === toLocalISO(now);
@@ -517,7 +517,7 @@ function TimeSlotGrid({
   if (closed) {
     return (
       <p role="status" className="rounded-[16px] bg-[hsl(var(--muted))] px-4 py-3 text-[15px] font-semibold">
-        {service} is closed on {WEEKDAY_NAMES[Number(cat!.closed_day ?? 0)]}s. Pick another date.
+        {closedCat!.name} is closed on {WEEKDAY_NAMES[Number(closedCat!.closed_day ?? 0)]}s. Pick another date.
       </p>
     );
   }
@@ -545,15 +545,23 @@ function TimeSlotGrid({
         aria-pressed={on}
         onClick={() => onChange(on ? "" : slot)}
         title={slotReason(m) || undefined}
-        className={`h-11 w-full min-w-0 rounded-full border-[1.5px] px-1 text-[14px] font-bold transition ${FOCUS_RING} ${
-          on
-            ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-            : off
-              ? "cursor-not-allowed border-transparent bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))] line-through"
-              : "border-[hsl(var(--border))] bg-[hsl(var(--card))] hover:bg-[hsl(var(--muted))]"
-        }`}
+        className={compact
+          ? `h-10 w-full min-w-0 rounded-[10px] border-[1.5px] px-1 text-[14px] transition ${FOCUS_RING} ${
+              on
+                ? "border-[#0E2247] bg-gradient-to-b from-[#22417F] to-[#0E2247] font-bold text-white"
+                : off
+                  ? "cursor-not-allowed border-[#CFE0DE] bg-white font-medium text-[#BFC7D3] line-through"
+                  : "border-[#9DB4DC] bg-white font-medium text-[#1E3F7F] hover:bg-[#F4F7FC]"
+            }`
+          : `h-11 w-full min-w-0 rounded-full border-[1.5px] px-1 text-[14px] font-bold transition ${FOCUS_RING} ${
+              on
+                ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
+                : off
+                  ? "cursor-not-allowed border-transparent bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))] line-through"
+                  : "border-[hsl(var(--border))] bg-[hsl(var(--card))] hover:bg-[hsl(var(--muted))]"
+            }`}
       >
-        {fmtSlot(slot)}
+        {compact ? fmtSlot(slot).replace(/\s*(AM|PM)$/, (m) => m.trim().toLowerCase()) : fmtSlot(slot)}
       </button>
     );
   };
@@ -562,16 +570,19 @@ function TimeSlotGrid({
 
   return (
     <div className="space-y-4">
-      {morning.length > 0 && (
+      {compact && slots.length > 0 && (
+        <div className="flex flex-col gap-2.5">{slots.map(renderSlot)}</div>
+      )}
+      {!compact && morning.length > 0 && (
         <div>
           <p className="mb-2 text-[13px] font-bold uppercase tracking-[.1em] text-[hsl(var(--muted-foreground))]">Morning</p>
-          <div className="grid grid-cols-5 gap-2">{morning.map(renderSlot)}</div>
+          <div className={`grid gap-2 ${compact ? "grid-cols-1" : "grid-cols-5"}`}>{morning.map(renderSlot)}</div>
         </div>
       )}
-      {afternoon.length > 0 && (
+      {!compact && afternoon.length > 0 && (
         <div>
           <p className="mb-2 text-[13px] font-bold uppercase tracking-[.1em] text-[hsl(var(--muted-foreground))]">Afternoon</p>
-          <div className="grid grid-cols-5 gap-2">{afternoon.map(renderSlot)}</div>
+          <div className={`grid gap-2 ${compact ? "grid-cols-1" : "grid-cols-5"}`}>{afternoon.map(renderSlot)}</div>
         </div>
       )}
       {morning.length === 0 && afternoon.length === 0 && (
@@ -731,6 +742,79 @@ function DayStrip({
           <Clock3 size={14} aria-hidden="true" /> {note}
         </p>
       )}
+    </div>
+  );
+}
+
+/* Month calendar for the walk-in: past days and any day a picked service is
+   closed are greyed out. Pairs with the time list beside it. */
+function MonthPicker({
+  value, onChange, services,
+}: { value: string; onChange: (iso: string) => void; services: string[] }) {
+  const { data: cats = [] } = useBookingCats();
+  const list = pickedCats(cats, services);
+  const todayIso = toLocalISO(new Date());
+  const [month, setMonth] = useState(() => {
+    const d = value ? new Date(`${value}T00:00:00`) : new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const lead = month.getDay();
+  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const now = new Date();
+  const atStart = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
+  const todayGone = list.some((c) => buildDaySlots(c).every((t) => slotPassed(todayIso, t)));
+  const move = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const prevCount = new Date(month.getFullYear(), month.getMonth(), 0).getDate();
+  const navBtn = `flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-[#CFE0DE] bg-white p-0 text-[16px] font-semibold leading-none text-[#0F2447] transition hover:bg-[#E8F4F3] disabled:opacity-[.35] ${FOCUS_RING}`;
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <button type="button" onClick={() => move(-1)} disabled={atStart} aria-label="Previous month" className={navBtn}>
+          <span aria-hidden="true">‹</span>
+        </button>
+        <p className="text-[15px] font-bold">{MONTH_NAMES[month.getMonth()]} {month.getFullYear()}</p>
+        <button type="button" onClick={() => move(1)} aria-label="Next month" className={navBtn}>
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
+      <div className="grid grid-cols-7 text-center">
+        {SHORT_DAYS.map((d) => (
+          <span key={d} className="flex h-[30px] items-center justify-center text-[12px] text-[#5B677B]">{d.slice(0, 2)}</span>
+        ))}
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={`b${i}`} aria-hidden="true" className="flex h-9 items-center justify-center rounded-lg text-[14px] text-[#BFC7D3]">
+            {prevCount - lead + i + 1}
+          </span>
+        ))}
+        {Array.from({ length: count }, (_, i) => {
+          const day = i + 1;
+          const iso = toLocalISO(new Date(month.getFullYear(), month.getMonth(), day));
+          const off = iso < todayIso || list.some((c) => isClosedDay(iso, c)) || (iso === todayIso && todayGone);
+          const on = value === iso;
+          return (
+            <button
+              key={iso}
+              type="button"
+              disabled={off}
+              aria-pressed={on}
+              aria-label={new Date(`${iso}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+              onClick={() => onChange(on ? "" : iso)}
+              className={`flex h-9 w-full items-center justify-center rounded-lg text-[14px] transition ${FOCUS_RING} ${
+                on
+                  ? "bg-gradient-to-b from-[#22417F] to-[#0E2247] font-bold text-white"
+                  : off
+                    ? "cursor-not-allowed font-normal text-[#BFC7D3]"
+                    : iso === todayIso
+                      ? "font-bold text-[#0F2A5C] hover:bg-[#E8F4F3]"
+                      : "font-medium hover:bg-[#E8F4F3]"
+              }`}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -963,6 +1047,17 @@ async function fetchSpeciesOptions(): Promise<SpeciesOption[]> {
   return data || [];
 }
 
+/* Breeds from the Settings > Species & Breed tab. They live in the `breeds`
+   table, each row linked to its species (a `categories` row of type
+   "species") by species_id. This is the same query Settings uses. */
+async function fetchBreedOptions(speciesId: string): Promise<SpeciesOption[]> {
+  const { data, error } = await (supabase as any)
+    .from("breeds").select("id, name").eq("species_id", speciesId)
+    .order("sort_order").order("name");
+  if (error) throw error;
+  return data || [];
+}
+
 async function addSpeciesOption(name: string) {
   const { error } = await (supabase as any).from("categories").insert([{ name: name.trim(), type: "species" }]);
   if (error) throw error;
@@ -1053,89 +1148,90 @@ function ManageSpeciesDialog({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent aria-describedby={undefined} className="!flex max-h-[80vh] max-w-[460px] flex-col gap-0 overflow-hidden rounded-[12px] border border-[hsl(var(--border))] bg-white p-0 [&>button]:hidden">
-          <div className="flex shrink-0 items-start justify-between gap-3 px-6 pb-4 pt-6">
-            <div>
-              <DialogTitle className="text-[28px] font-bold leading-[34px] tracking-[-.02em]">Manage species</DialogTitle>
-              <p className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">What the clinic treats</p>
+        <DialogContent aria-describedby={undefined} className={`!flex max-h-[80vh] max-w-[460px] flex-col ${DLG}`}>
+          <div className={DLG_HEAD}>
+            <div className="min-w-0">
+              <DialogTitle className={DLG_TITLE} style={SERIF}>Manage species</DialogTitle>
+              <p className={DLG_SUB}>What the clinic treats</p>
             </div>
-            <button
-              onClick={close}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
-            >
-              Close
-            </button>
+            <button onClick={close} className={DLG_CLOSE}>Close</button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
-            <div className="flex items-start gap-3">
-              <FloatInput
-                label="New species"
-                value={newName}
-                onChange={setNewName}
-                onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
-                className="min-w-0 flex-1"
-              />
+
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+            <div className="flex items-end gap-2.5">
+              <label className="block min-w-0 flex-1">
+                <span className={DLG_LABEL}>New species</span>
+                <input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+                  placeholder="e.g. Hamster"
+                  autoComplete="off"
+                  className={FIELD}
+                />
+              </label>
               <button
                 onClick={handleAdd}
                 disabled={adding || !newName.trim()}
-                className="flex h-14 items-center justify-center rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none"
+                className={MODAL_BTN_P}
               >
                 {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
               </button>
             </div>
-            <div className="mt-4 overflow-hidden rounded-[24px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4">
+
+            <div className="mt-4 overflow-hidden rounded-lg border border-[#CFE0DE] bg-white">
               {isLoading ? (
                 <div className="flex justify-center py-8">
-                  <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
+                  <Loader2 className="h-5 w-5 animate-spin text-[#14295A]" />
                 </div>
               ) : species.length === 0 ? (
-                <p className="py-8 text-center text-[15px] text-[hsl(var(--muted-foreground))]">
+                <p className="py-8 text-center text-[14.5px] text-[#6B7385]">
                   No species yet. Add the first one above.
                 </p>
               ) : (
                 species.map((s, i) => (
                   <div
                     key={s.id}
-                    className={`flex items-center gap-3 py-3 ${i < species.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
+                    className={`flex items-center gap-3 px-4 py-2.5 ${i < species.length - 1 ? "border-b border-[#DCE9E8]" : ""}`}
                   >
                     {editingId === s.id ? (
                       <>
-                        <FloatInput
-                          label="Name"
+                        <input
                           value={editingName}
-                          onChange={setEditingName}
+                          onChange={(e) => setEditingName(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                          aria-label="Name"
                           autoFocus
-                          className="min-w-0 flex-1"
+                          className={`${FIELD} min-w-0 flex-1`}
                         />
                         <button
                           onClick={saveEdit}
                           disabled={saving}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[#14295A] hover:underline"
                         >
                           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--muted-foreground))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[#6B7385] hover:underline"
                         >
                           Cancel
                         </button>
                       </>
                     ) : (
                       <>
-                        <span className="min-w-0 flex-1 truncate text-[16px] font-bold">{s.name}</span>
+                        <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[#12264F]">{s.name}</span>
                         <button
                           onClick={() => startEdit(s)}
                           aria-label={`Rename ${s.name}`}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[#14295A] hover:underline"
                         >
                           Rename
                         </button>
                         <button
                           onClick={() => setDeleteTarget(s)}
                           aria-label={`Delete ${s.name}`}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--destructive))] hover:underline"
+                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[hsl(var(--destructive))] hover:underline"
                         >
                           Delete
                         </button>
@@ -1146,31 +1242,27 @@ function ManageSpeciesDialog({ open, onClose }: { open: boolean; onClose: () => 
               )}
             </div>
           </div>
-          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-6 pb-5 pt-3">
-            <button
-              onClick={close}
-              className="flex h-12 w-full items-center justify-center rounded-full bg-[hsl(var(--primary))] text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)]"
-            >
-              Done
-            </button>
+
+          <div className={DLG_FOOT}>
+            <button onClick={close} className={DLG_BTN_P}>Done</button>
           </div>
         </DialogContent>
       </Dialog>
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent className="rounded-[12px] border border-[hsl(var(--border))] bg-white">
+        <AlertDialogContent className={`rounded-xl border border-[#CFE0DE] bg-white shadow-[0_24px_60px_-20px_rgb(14_34_71/.45)] ${GOLD_BAR}`}>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-bold tracking-[-.02em] text-lg">Delete this species?</AlertDialogTitle>
-            <AlertDialogDescription className="leading-relaxed text-[hsl(var(--muted-foreground))]">
-              <span className="font-semibold text-[hsl(var(--foreground))]">{deleteTarget?.name}</span> won&apos;t
+            <AlertDialogTitle style={SERIF} className="text-[22px] font-bold tracking-[-.01em] text-[#12264F]">Delete this species?</AlertDialogTitle>
+            <AlertDialogDescription className="leading-relaxed text-[#5F6B7D]">
+              <span className="font-semibold text-[#12264F]">{deleteTarget?.name}</span> won&apos;t
               be offered for new walk-ins anymore. Anything already using it keeps it — nothing existing changes.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="h-12 rounded-full border-[1.5px] border-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary))]">Keep it</AlertDialogCancel>
+            <AlertDialogCancel className={DLG_BTN}>Keep it</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="h-12 rounded-full bg-[hsl(var(--destructive))] px-6 text-[16px] font-bold text-[hsl(var(--destructive-foreground))] hover:opacity-90"
+              className={DLG_BTN_D}
             >
               {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
             </AlertDialogAction>
@@ -1181,103 +1273,192 @@ function ManageSpeciesDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
+/* One button per row: the next step of the visit.
+   Pending → Confirm · Confirmed → Assign staff, then Bill / Complete · otherwise View. */
 function AppointmentActions({
-  appointment, busy, chartLoading, onOpenChart, onStartVisit, onCompleteAndBill, onAssignStaff,
+  appointment, busy, hasStaff, onConfirm, onAssign, onBill, onView,
 }: {
   appointment: Appointment;
   busy: boolean;
-  chartLoading: boolean;
-  onOpenChart: () => void;
-  onStartVisit: () => void;
-  onCompleteAndBill: () => void;
-  onAssignStaff: () => void;
+  hasStaff: boolean;
+  onConfirm: () => void;
+  onAssign: () => void;
+  onBill: () => void;
+  onView: () => void;
+}) {
+  const base =
+    `inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md px-5 text-[15px] font-bold transition disabled:opacity-50 ${FOCUS_RING}`;
+  const line = `${base} border border-[#14295A] bg-white text-[#14295A] hover:bg-[#E8F4F3]`;
+
+  if (appointment.status === "incoming") {
+    return (
+      <div>
+        <button
+          type="button" onClick={onConfirm} disabled={busy}
+          aria-label={`Confirm, ${appointment.pet_name}`}
+          className={`${base} ${BTN_NAVY} hover:brightness-110`}
+        >
+          {busy && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          Confirm
+        </button>
+      </div>
+    );
+  }
+  if (appointment.status === "confirmed") {
+    return (
+      <div>
+        <button
+          type="button" disabled={busy}
+          onClick={hasStaff ? onBill : onAssign}
+          aria-label={`${hasStaff ? "Bill / Complete" : "Assign staff"}, ${appointment.pet_name}`}
+          className={hasStaff ? `${base} ${BTN_TEAL}` : line}
+        >
+          {busy && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          {hasStaff ? "Bill / Complete" : "Assign staff"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <button
+        type="button" onClick={onView}
+        aria-label={`View, ${appointment.pet_name}`}
+        className={`rounded px-1 text-[15px] font-bold text-[#14295A] underline underline-offset-[3px] hover:text-[#0E2247] ${FOCUS_RING}`}
+      >
+        View
+      </button>
+    </div>
+  );
+}
+
+/* The date button: shows the period and opens the period choices and the exports. */
+function DateMenu({
+  label, range, onPick, onShift, onExportExcel, onExportPdf, exporting, canExport,
+}: {
+  label: string;
+  range: string;
+  onPick: (value: string) => void;
+  onShift: (direction: number) => void;
+  onExportExcel: () => void;
+  onExportPdf: () => void;
+  exporting: null | "pdf" | "excel";
+  canExport: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onMouseDown = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
 
-  const actions: { label: string; onClick: () => void; disabled: boolean; loading: boolean; primary?: boolean }[] = [];
-  if (appointment.status === "incoming") {
-    actions.push({ label: "Start visit", onClick: onStartVisit, disabled: busy, loading: busy, primary: true });
-  } else if (appointment.status === "confirmed") {
-    actions.push(
-      { label: "Open chart", onClick: onOpenChart, disabled: chartLoading, loading: chartLoading },
-      { label: "Complete & bill", onClick: onCompleteAndBill, disabled: busy, loading: busy, primary: true },
-    );
-  } else if (appointment.status === "completed") {
-    actions.push({ label: "Open chart", onClick: onOpenChart, disabled: chartLoading, loading: chartLoading });
-  }
-
-  // Staff can be assigned (or changed) while a visit is still open. A completed
-  // visit only offers it when nobody was ever recorded, so history isn't rewritten.
-  const hasStaff = Boolean(appointment.assigned_staff_id || appointment.assigned_staff_name);
-  if (
-    appointment.status === "incoming" ||
-    appointment.status === "confirmed" ||
-    (appointment.status === "completed" && !hasStaff)
-  ) {
-    actions.push({
-      label: hasStaff ? "Change staff" : "Assign staff",
-      onClick: onAssignStaff,
-      disabled: busy,
-      loading: false,
-    });
-  }
-
-  if (actions.length === 0) return null;
-
+  const item =
+    "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[14px] font-medium text-[#1B2A4A] transition hover:bg-[#E8F4F3] disabled:opacity-50";
+  const choices: [string, string][] = [
+    ["Today", "Today"], ["Tomorrow", "Tomorrow"], ["This week", "This week"],
+    ["This month", "This month"], ["Custom", "Custom range…"],
+  ];
   return (
-    <div ref={menuRef} className="relative flex justify-end">
+    <div ref={ref} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((current) => !current)}
-        aria-label={`Actions for ${appointment.pet_name}`}
+        onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-[10px] text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))] ${FOCUS_RING}`}
+        className={`inline-flex h-11 items-center gap-2.5 rounded-lg border border-[#8FB5B3] bg-white px-4 text-[15px] text-[#12264F] transition hover:bg-[#F4FAF9] ${FOCUS_RING}`}
       >
-        <MoreVertical size={19} aria-hidden="true" />
+        <CalendarDays size={16} aria-hidden="true" />
+        {label}
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-30 mt-1 min-w-[176px] overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-white p-1 shadow-[0_12px_28px_-14px_rgb(5_31_66/.45)]"
+          className="absolute left-0 top-full z-30 mt-1.5 w-[230px] rounded-xl border border-[#CFE0DE] bg-white p-1 shadow-[0_16px_36px_-16px_rgb(14_34_71/.45)]"
         >
-          {actions.map((action) => (
+          <div className="flex items-center justify-between px-1 pb-1">
+            <button type="button" onClick={() => onShift(-1)} aria-label="Previous date range" className={`flex h-9 w-9 items-center justify-center rounded-lg text-[#5F6B7D] hover:bg-[#E8F4F3] ${FOCUS_RING}`}>
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <span className="text-[12px] font-bold uppercase tracking-[.08em] text-[#8A93A3]">Period</span>
+            <button type="button" onClick={() => onShift(1)} aria-label="Next date range" className={`flex h-9 w-9 items-center justify-center rounded-lg text-[#5F6B7D] hover:bg-[#E8F4F3] ${FOCUS_RING}`}>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+          {choices.map(([value, text]) => (
             <button
-              key={action.label}
-              type="button"
-              role="menuitem"
-              disabled={action.disabled}
-              onClick={() => { setOpen(false); action.onClick(); }}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition disabled:opacity-50 ${
-                action.primary
-                  ? "text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))]"
-                  : "text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]"
-              }`}
+              key={value} type="button" role="menuitem"
+              onClick={() => { setOpen(false); onPick(value); }}
+              className={`${item} ${range === value ? "bg-[#E8F4F3] font-bold" : ""}`}
             >
-              {action.loading && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-              {action.label}
+              {range === value ? <Check size={14} aria-hidden="true" /> : <span className="w-[14px]" />}
+              {text}
             </button>
           ))}
+          <div className="my-1 border-t border-[#DCE9E8]" />
+          <button type="button" role="menuitem" disabled={!canExport || !!exporting} onClick={() => { setOpen(false); onExportExcel(); }} className={item}>
+            {exporting === "excel" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <FileSpreadsheet size={14} aria-hidden="true" />}
+            Export to Excel
+          </button>
+          <button type="button" role="menuitem" disabled={!canExport || !!exporting} onClick={() => { setOpen(false); onExportPdf(); }} className={item}>
+            {exporting === "pdf" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+            Export to PDF
+          </button>
         </div>
       )}
     </div>
+  );
+}
+
+/* "View" on a cancelled visit, or a completed one with no invoice. */
+function ViewAppointmentDialog({
+  appointment, petDetail, assignedLabel, chartLoading, onClose, onOpenChart, onAssign,
+}: {
+  appointment: Appointment;
+  petDetail: string;
+  assignedLabel: string;
+  chartLoading: boolean;
+  onClose: () => void;
+  onOpenChart: () => void;
+  onAssign?: () => void;
+}) {
+  const rows: [string, string][] = [
+    ["Pet", [appointment.pet_name, petDetail].filter(Boolean).join(", ") || "—"],
+    ["Owner", titleCase(appointment.client_name) || "—"],
+    ["Service", appointment.service || "—"],
+    ["When", [safeDate(appointment.requested_date, { weekday: "short", month: "short", day: "numeric" }), appointment.scheduled_time ? fmtSlot(appointment.scheduled_time) : ""].filter(Boolean).join(" · ")],
+    ["Assigned to", assignedLabel],
+    ["Status", STATUS_LABEL[appointment.status] || appointment.status],
+  ];
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent aria-describedby={undefined} className={`max-w-[576px] ${DLG}`}>
+        <div className="px-8 pb-2 pt-9">
+          <DialogTitle style={SERIF} className="text-[26px] font-bold leading-8 tracking-[-.01em] text-[#12264F]">Appointment details</DialogTitle>
+          <p className="mt-2 text-[14.5px] leading-snug text-[#5F6B7D]">{visitLine(appointment, petDetail)}</p>
+          <div className="mt-5 overflow-hidden rounded-lg border border-[#CFE0DE]">
+            {rows.map(([k, v], i) => (
+              <div key={k} className={`flex items-baseline justify-between gap-4 px-4 py-3 text-[14.5px] ${i > 0 ? "border-t border-[#DCE9E8]" : ""}`}>
+                <span className="shrink-0 text-[#6B7385]">{k}</span>
+                <span className="min-w-0 text-right font-semibold text-[#12264F]">{v}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-3 px-8 pb-7 pt-4">
+          {onAssign && <button type="button" onClick={onAssign} className={MODAL_BTN}>Assign staff</button>}
+          {appointment.pet_id && (
+            <button type="button" onClick={onOpenChart} disabled={chartLoading} className={MODAL_BTN}>
+              {chartLoading ? "Opening…" : "Open chart"}
+            </button>
+          )}
+          <button type="button" onClick={onClose} className={MODAL_BTN_P}>Close</button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1300,6 +1481,7 @@ export default function Appointments() {
   const [confirmTarget, setConfirmTarget] = useState<Appointment | null>(null);
   const [showWalkIn, setShowWalkIn] = useState(false);
   const [assignTarget, setAssignTarget] = useState<Appointment | null>(null);
+  const [viewTarget, setViewTarget] = useState<Appointment | null>(null);
   const [chartPet, setChartPet] = useState<any | null>(null);
   const [chartLoadingId, setChartLoadingId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
@@ -1418,18 +1600,18 @@ export default function Appointments() {
     () => Array.from(new Set(appointments.map((a: any) => a.pet_id).filter(Boolean))).sort() as string[],
     [appointments]
   );
-  const { data: petProfiles = {} } = useQuery<Record<string, { age: number | null; gender: string | null }>>({
+  const { data: petProfiles = {} } = useQuery<Record<string, { age: number | null; gender: string | null; breed: string | null }>>({
     queryKey: ["appointment-pet-profiles", petIds],
     enabled: petIds.length > 0,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const map: Record<string, { age: number | null; gender: string | null }> = {};
+      const map: Record<string, { age: number | null; gender: string | null; breed: string | null }> = {};
       for (let i = 0; i < petIds.length; i += 100) {
         const { data, error } = await (supabase as any)
-          .from("pets").select("id, age, gender").in("id", petIds.slice(i, i + 100));
+          .from("pets").select("id, age, gender, breed").in("id", petIds.slice(i, i + 100));
         if (error) throw error;
         (data || []).forEach((p: any) => {
-          map[p.id] = { age: p.age ?? null, gender: p.gender ?? null };
+          map[p.id] = { age: p.age ?? null, gender: p.gender ?? null, breed: p.breed ?? null };
         });
       }
       return map;
@@ -1465,12 +1647,12 @@ export default function Appointments() {
 
   const sorted = useMemo(
     () => [...appointments].sort((a, b) => {
-      // Newest first: latest date, then latest time within the day.
-      const dir = -1;
+      // One day: earliest time first, like a schedule. Several days: newest first.
+      const dir = isDay ? 1 : -1;
       const byDate = (a.requested_date || "").localeCompare(b.requested_date || "");
       return byDate !== 0 ? dir * byDate : dir * (timeToMinutes(a.scheduled_time) - timeToMinutes(b.scheduled_time));
     }),
-    [appointments]
+    [appointments, isDay]
   );
 
   const filtered = useMemo(() => {
@@ -1706,7 +1888,7 @@ export default function Appointments() {
       const GREY: RGB = [107, 107, 107];
       const RULE: RGB = [220, 220, 214];
       const STATUS_COLOR: Record<string, RGB> = {
-        Waiting: [107, 71, 16], "In progress": [30, 70, 130], Completed: [14, 79, 69], Cancelled: [138, 36, 36],
+        Pending: [107, 71, 16], Confirmed: [30, 70, 130], Completed: [14, 79, 69], Cancelled: [138, 36, 36],
       };
       const doc = new jsPDF({ orientation: "landscape", format: "a4" });
       const W = doc.internal.pageSize.getWidth();
@@ -1920,392 +2102,343 @@ export default function Appointments() {
   filtered.forEach((a) => { const d = a.requested_date || ""; dayCounts[d] = (dayCounts[d] || 0) + 1; });
   const today = clinicToday();
 
-  const ROW_GRID = "lg:grid-cols-[88px_minmax(120px,1.25fr)_minmax(96px,.9fr)_minmax(120px,1.1fr)_minmax(110px,1fr)_64px_112px_44px]";
-  const tab = (on: boolean) =>
-    `flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[9px] px-3 text-[14px] font-semibold transition ${FOCUS_RING} ${
-      on
-        ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-        : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-    }`;
-  const statusTab = (on: boolean) =>
-    `relative flex h-10 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-[14px] font-semibold transition ${FOCUS_RING} ${
-      on
-        ? "border-[hsl(var(--primary))] text-[hsl(var(--primary))]"
-        : "border-transparent text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-    }`;
-  const TRACK = "inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0";
-  const statusTabs: (typeof FILTERS[number])[] = ["All", "Waiting", "In progress", "Completed"];
+  const ROW_GRID =
+    "lg:grid-cols-[92px_minmax(120px,1.05fr)_minmax(120px,1.05fr)_minmax(130px,1.15fr)_minmax(110px,.95fr)_minmax(150px,1.3fr)_minmax(150px,170px)]";
+  const dateLong = safeDate(from, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const shortDate = (iso: string) => safeDate(iso, { month: "short", day: "numeric" });
+  const tomorrowIso = (() => {
+    const d = new Date(`${today}T12:00:00`);
+    d.setDate(d.getDate() + 1);
+    return toLocalISO(d);
+  })();
+  const dateButtonLabel = isDay
+    ? `${from === today ? "Today" : from === tomorrowIso ? "Tomorrow" : safeDate(from, { weekday: "short" })}, ${shortDate(from)}`
+    : `${shortDate(from)} – ${shortDate(to)}`;
+  const pickRange = (value: string) => {
+    setRange(value);
+    setPage(1);
+    if (value === "Custom") setRangeOpen(true);
+  };
+  const openView = (apt: Appointment) => {
+    // A billed visit opens its receipt (or the enter-amount form); anything else opens the details.
+    if (apt.status === "completed" && invoiceSummary[apt.id]) setBillTarget(apt);
+    else setViewTarget(apt);
+  };
+  const breedOf = (apt: Appointment) => petProfiles[(apt as any).pet_id]?.breed;
 
   return (
-    <AdminLayout
-      title="Appointments"
-      subtitle={isDay ? dateLabel : `Schedule · ${periodLabel}`}
-    >
-      <div className={`mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-0 sm:px-8 lg:px-10 ${chartPet ? "hidden" : ""}`}>
+    <AdminLayout bare>
+      <div className={`min-h-[calc(100dvh-52px)] lg:min-h-dvh text-[#1B2A4A] ${chartPet ? "hidden" : ""}`}>
+        <div aria-hidden="true" className="h-[5px] bg-gradient-to-r from-[#B8913A] via-[#EBD07F] to-[#B8913A]" />
+        <div className="mx-auto w-full max-w-[1280px] px-5 pb-12 pt-8 sm:px-8 lg:px-10">
 
-        {/* Pending requests hidden by the current date range */}
-        {pendingOutside.length > 0 && (
-          <button
-            onClick={() => {
-              const dates = [...pendingOutside].sort();
-              setCustomFrom(dates[0]);
-              setCustomTo(dates[dates.length - 1]);
-              setRange("Custom");
-              setFilter("Waiting");
-              setPage(1);
-            }}
-            className={`flex w-full items-center gap-3 rounded-[14px] border border-[hsl(40_55%_75%)] bg-[hsl(40_70%_93%)] px-4 py-3 text-left text-[hsl(40_70%_26%)] transition hover:bg-[hsl(40_70%_90%)] ${FOCUS_RING}`}
+          {/* ── Header ── */}
+          <header className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 style={SERIF} className="text-[34px] font-bold leading-tight tracking-[-.01em] text-[#12264F]">Appointments</h1>
+              <p className="mt-1 text-[15px] text-[#5F6B7D]">{isDay ? dateLong : `Schedule · ${periodLabel}`}</p>
+            </div>
+            {/* Desktop: the bell sits in the title lane. Phones have it in the slim top bar. */}
+            <div className="hidden shrink-0 lg:block [&_button]:rounded-md [&_button]:border [&_button]:border-[#14295A] [&_button]:bg-white [&_button]:text-[#14295A] [&_button:hover]:bg-[#E8F4F3] [&_span]:-right-1.5 [&_span]:-top-1.5 [&_span]:ring-white">
+              <NotificationBell />
+            </div>
+          </header>
+
+          {/* Pending requests hidden by the current date range */}
+          {pendingOutside.length > 0 && (
+            <button
+              onClick={() => {
+                const dates = [...pendingOutside].sort();
+                setCustomFrom(dates[0]);
+                setCustomTo(dates[dates.length - 1]);
+                setRange("Custom");
+                setFilter("Pending");
+                setPage(1);
+              }}
+              className={`mt-5 flex w-full items-center gap-3 rounded-xl border border-[#E4CF93] bg-[#FBF1D6] px-4 py-3 text-left text-[#6B4A0E] transition hover:bg-[#F8EAC4] ${FOCUS_RING}`}
+            >
+              <AlertTriangle size={18} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-[14px] font-semibold">
+                {pendingOutside.length} pending request{pendingOutside.length === 1 ? "" : "s"} outside this date range
+                {pendingOutside.length === 1 ? " needs" : " need"} a decision
+              </span>
+              <span className="shrink-0 text-[14px] font-bold underline">Show them</span>
+            </button>
+          )}
+
+          {/* ── Status tabs ── */}
+          <div
+            role="group"
+            aria-label="Status"
+            className="mt-7 flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b border-[#C9DAD8]"
           >
-            <AlertTriangle size={18} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1 text-[14px] font-semibold">
-              {pendingOutside.length} pending request{pendingOutside.length === 1 ? "" : "s"} outside this date range
-              {pendingOutside.length === 1 ? " needs" : " need"} a decision
-            </span>
-            <span className="shrink-0 text-[14px] font-bold underline">Show them</span>
-          </button>
-        )}
-
-        {/* ── Filters: period, status, search, service, export ── */}
-        <section
-          aria-label="Appointments"
-          className="-mx-5 rounded-none border border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10"
-        >
-        <div aria-label="Filters" className="flex flex-col gap-0">
-          <div className="order-2 flex flex-wrap items-center gap-x-2 gap-y-3 border-b border-[hsl(var(--border)/.8)] px-4 py-2.5">
-            <div role="group" aria-label="Period" className={`${TRACK} order-2`}>
-              {([
-                ["Day", "Today"],
-                ["Week", "This week"],
-                ["Month", "This month"],
-                ["Custom", "Custom"],
-              ] as const).map(([label, value]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => { setRange(value); setPage(1); if (value === "Custom") setRangeOpen(true); }}
-                  aria-pressed={range === value}
-                  className={tab(range === value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {range === "Custom" && (
-              <div className="order-2">
-                <RangePicker
-                  allowFuture
-                  compact
-                  from={customFrom} to={customTo}
-                  open={rangeOpen} onOpenChange={setRangeOpen}
-                  onChange={(a, b) => { setCustomFrom(a); setCustomTo(b); setPage(1); }}
-                />
-              </div>
-            )}
-            <div className="order-1 flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                onClick={() => shiftRange(-1)}
-                aria-label="Previous date range"
-                className={`flex h-10 w-10 items-center justify-center rounded-lg text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-              >
-                <ChevronLeft size={18} aria-hidden="true" />
-              </button>
-              <p className="min-w-[104px] text-center text-[14px] font-bold text-[hsl(var(--foreground))]" aria-live="polite">
-                {fmtDisplay(from)}{from !== to && ` – ${fmtDisplay(to)}`}
-              </p>
-              <button
-                type="button"
-                onClick={() => shiftRange(1)}
-                aria-label="Next date range"
-                className={`flex h-10 w-10 items-center justify-center rounded-lg text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-              >
-                <ChevronRight size={18} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => { setRange("Today"); setPage(1); }}
-                className={`h-10 rounded-lg px-3 text-[13px] font-bold text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-              >
-                Today
-              </button>
-            </div>
-
-            <div className="order-3 ml-auto flex min-w-[250px] flex-[1_1_250px] flex-nowrap items-center justify-end gap-2.5">
-              <label className="flex h-10 min-w-[130px] flex-[1_1_220px] items-center gap-2 rounded-xl border border-[hsl(var(--input))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)] sm:max-w-[340px]">
-                <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => { setQuery(e.target.value); setPage(1); }}
-                  placeholder="Search pet, owner or phone"
-                  aria-label="Search pet, owner or phone"
-                  className="min-w-0 flex-1 bg-transparent text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={() => setShowWalkIn(true)}
-                className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.25)] transition hover:opacity-90 ${FOCUS_RING}`}
-              >
-                <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
-                Walk-in
-              </button>
-
-            </div>
-          </div>
-
-          <div className="order-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[hsl(var(--border)/.8)] px-4 pb-0">
-            <div role="group" aria-label="Status" className="flex min-w-0 max-w-full flex-1 items-center gap-1 overflow-x-auto">
-              {statusTabs.map((key) => (
+            {FILTERS.map((key) => {
+              const on = filter === key;
+              return (
                 <button
                   key={key}
                   type="button"
                   onClick={() => { setFilter(key); setPage(1); }}
-                  aria-pressed={filter === key}
-                  className={statusTab(filter === key)}
+                  aria-pressed={on}
+                  className={`-mb-px flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-[16px] transition ${FOCUS_RING} ${
+                    on
+                      ? "border-[#B8913A] font-bold text-[#12264F]"
+                      : "border-transparent font-medium text-[#6B7385] hover:text-[#12264F]"
+                  }`}
                 >
                   {key}
-                </button>
-              ))}
-            </div>
-            <div className="flex shrink-0 items-center gap-2 pb-1">
-              <button
-                type="button"
-                onClick={exportScheduleExcel}
-                disabled={!!exporting || appointments.length === 0}
-                title="Download every appointment in this period, narrowed by the filters"
-                className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[hsl(var(--border))] bg-white px-3 text-[12px] font-semibold text-[hsl(var(--foreground))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50 ${FOCUS_RING}`}
-              >
-                {exporting === "excel" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <FileSpreadsheet size={14} aria-hidden="true" />}
-                Excel
-              </button>
-              <button
-                type="button"
-                onClick={exportSchedulePDF}
-                disabled={!!exporting || appointments.length === 0}
-                title="Download PDF schedule for this period, narrowed by the filters"
-                className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-[hsl(var(--border))] bg-white px-3 text-[12px] font-semibold text-[hsl(var(--foreground))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50 ${FOCUS_RING}`}
-              >
-                {exporting === "pdf" ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
-                PDF
-              </button>
-            </div>
-          </div>
-
-        </div>
-
-        {/* ── Schedule rows ── */}
-        <div aria-label="Schedule table">
-          <div
-            aria-hidden="true"
-            className={`sticky top-16 z-10 hidden gap-x-3 border-b border-[hsl(var(--border)/.8)] bg-white px-4 py-[10px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] shadow-[0_2px_4px_rgb(15_36_71/.04)] lg:grid ${ROW_GRID}`}
-          >
-            <span>Date &amp; time</span>
-            <span>Patient</span>
-            <span>Owner</span>
-            <span>Service</span>
-            <span>Staff</span>
-            <span>Source</span>
-            <span>Status</span>
-            <span className="text-right">Action</span>
-          </div>
-
-          {isLoading ? (
-            <div className="flex justify-center py-16" role="status" aria-live="polite">
-              <Loader2 className="h-6 w-6 animate-spin text-[hsl(var(--primary))]" aria-hidden="true" />
-              <span className="sr-only">Loading</span>
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="p-14 text-center">
-              <CalendarDays className="mx-auto text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-              <p className="mt-3 text-[15px] font-bold">
-                {appointments.length === 0
-                  ? (isDay ? "Nothing booked for this day" : "Nothing booked in this period")
-                  : "No appointments match these filters"}
-              </p>
-              <p className="mx-auto mt-1 max-w-sm text-[14px] text-[hsl(var(--muted-foreground))]">
-                {appointments.length === 0
-                  ? "Bookings from the mobile app appear here."
-                  : "Try a different name, service or status."}
-              </p>
-              {hasFilters && appointments.length > 0 && (
-                <button
-                  onClick={clearFilters}
-                  className={`mx-auto mt-4 flex h-10 items-center gap-1.5 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-                >
-                  Clear filters
-                </button>
-              )}
-            </div>
-          ) : (
-            pageRows.map((apt, idx) => {
-              const inv = invoiceSummary[apt.id];
-              const active = apt.status === "incoming" || apt.status === "confirmed";
-              const passed =
-                active && !!apt.requested_date && !!apt.scheduled_time &&
-                slotPassed(apt.requested_date, apt.scheduled_time);
-              const flag = passed
-                ? apt.status === "incoming"
-                  ? { label: "Time passed", cls: "bg-[hsl(15_72%_90%)] text-[hsl(15_60%_38%)]" }
-                  : { label: "Needs closing", cls: "bg-[hsl(40_55%_88%)] text-[hsl(40_55%_30%)]" }
-                : null;
-              const staff = assignedStaffLabel(apt, staffMap);
-              const unassigned = !staff;
-              const jobs = apt.assigned_staff_id
-                ? jobMap[apt.assigned_staff_id] || []
-                : apt.assigned_staff_role ? [apt.assigned_staff_role] : [];
-              const date = apt.requested_date || "";
-              const startsDay = !isDay && (idx === 0 || pageRows[idx - 1].requested_date !== apt.requested_date);
-              const byId = apt.confirmed_by_staff_id || apt.created_by_staff_id;
-              const by = byId ? staffMap[byId] : "";
-              return (
-                <div key={apt.id}>
-                  {startsDay && (
-                    <div className="flex items-baseline gap-2 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.35)] px-5 py-2 text-[13px]">
-                      <span className="font-bold">{safeDate(date, { weekday: "long", month: "long", day: "numeric" })}</span>
-                      {date === today && (
-                        <span className="rounded-md bg-[hsl(var(--primary))] px-1.5 py-px text-[11px] font-bold text-[hsl(var(--primary-foreground))]">Today</span>
-                      )}
-                      <span className="text-[hsl(var(--muted-foreground))]">
-                        {dayCounts[date]} appointment{dayCounts[date] === 1 ? "" : "s"}
-                      </span>
-                    </div>
+                  {key === "Pending" && counts.pending > 0 && (
+                    <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[#12264F] px-1.5 text-[12px] font-bold leading-none text-white">
+                      {counts.pending}
+                    </span>
                   )}
-                  <div
-                    className={`grid gap-x-3 gap-y-3 border-b border-[hsl(var(--border)/.7)] px-4 py-3 transition hover:bg-[hsl(var(--muted)/.35)] lg:items-center ${ROW_GRID}`}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* ── Search and date ── */}
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <label className="flex h-11 w-full max-w-[360px] items-center gap-2.5 rounded-lg border border-[#8FB5B3] bg-white px-3.5 focus-within:border-[#14295A] focus-within:ring-2 focus-within:ring-[#C9A24A]/30">
+              <Search size={16} className="shrink-0 text-[#8A93A3]" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+                placeholder="Search pet or owner"
+                aria-label="Search pet or owner"
+                className="min-w-0 flex-1 bg-transparent text-[15px] text-[#12264F] !outline-none !ring-0 !shadow-none placeholder:text-[#8A93A3]"
+              />
+            </label>
+            <DateMenu
+              label={dateButtonLabel}
+              range={range}
+              onPick={pickRange}
+              onShift={shiftRange}
+              onExportExcel={exportScheduleExcel}
+              onExportPdf={exportSchedulePDF}
+              exporting={exporting}
+              canExport={appointments.length > 0}
+            />
+            {range === "Custom" && (
+              <RangePicker
+                allowFuture
+                compact
+                from={customFrom} to={customTo}
+                open={rangeOpen} onOpenChange={setRangeOpen}
+                onChange={(a, b) => { setCustomFrom(a); setCustomTo(b); setPage(1); }}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => setShowWalkIn(true)}
+              className={`ml-auto inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-md px-5 text-[15px] font-bold transition hover:brightness-110 ${BTN_NAVY} ${FOCUS_RING}`}
+            >
+              <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
+              Add walk-in
+            </button>
+          </div>
+
+          {/* ── Schedule table ── */}
+          <section
+            aria-label="Schedule table"
+            className="mt-5 overflow-hidden rounded-xl border border-[#CFE0DE] bg-white shadow-[0_1px_2px_rgb(18_38_79/.05)]"
+          >
+            <div
+              aria-hidden="true"
+              className={`hidden items-center gap-x-4 border-b-[3px] border-[#D9A62B] px-4 py-3.5 text-[12px] font-bold uppercase tracking-[.06em] text-white lg:grid ${ROW_GRID}`}
+              style={{ backgroundImage: TABLE_HEAD_BG }}
+            >
+              <span>Time</span>
+              <span>Pet</span>
+              <span>Owner</span>
+              <span>Service</span>
+              <span>Assigned to</span>
+              <span>Status</span>
+              <span />
+            </div>
+
+            {isLoading ? (
+              <div className="flex justify-center py-16" role="status" aria-live="polite">
+                <Loader2 className="h-6 w-6 animate-spin text-[#14295A]" aria-hidden="true" />
+                <span className="sr-only">Loading</span>
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="p-14 text-center">
+                <CalendarDays className="mx-auto text-[#8A93A3]" aria-hidden="true" />
+                <p className="mt-3 text-[15px] font-bold text-[#12264F]">
+                  {appointments.length === 0
+                    ? (isDay ? "Nothing booked for this day" : "Nothing booked in this period")
+                    : "No appointments match these filters"}
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-[14px] text-[#6B7385]">
+                  {appointments.length === 0
+                    ? "Bookings from the mobile app appear here."
+                    : "Try a different name or status."}
+                </p>
+                {hasFilters && appointments.length > 0 && (
+                  <button
+                    onClick={clearFilters}
+                    className={`mx-auto mt-4 flex h-10 items-center gap-1.5 rounded-md border border-[#14295A] px-5 text-[14px] font-bold text-[#14295A] transition hover:bg-[#E8F4F3] ${FOCUS_RING}`}
                   >
-                    <div className="flex items-start justify-between gap-3 lg:block">
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              pageRows.map((apt, idx) => {
+                const inv = invoiceSummary[apt.id];
+                const active = apt.status === "incoming" || apt.status === "confirmed";
+                const passed =
+                  active && !!apt.requested_date && !!apt.scheduled_time &&
+                  slotPassed(apt.requested_date, apt.scheduled_time);
+                const flag = passed
+                  ? apt.status === "incoming"
+                    ? { label: "Time passed", cls: "bg-[#FBE3DA] text-[#9A4126]" }
+                    : { label: "Needs closing", cls: "bg-[#F6E9C6] text-[#7A5712]" }
+                  : null;
+                const staff = assignedStaffLabel(apt, staffMap);
+                const jobs = apt.assigned_staff_id
+                  ? jobMap[apt.assigned_staff_id] || []
+                  : apt.assigned_staff_role ? [apt.assigned_staff_role] : [];
+                const date = apt.requested_date || "";
+                const startsDay = !isDay && (idx === 0 || pageRows[idx - 1].requested_date !== apt.requested_date);
+                const byId = apt.confirmed_by_staff_id || apt.created_by_staff_id;
+                const by = byId ? staffMap[byId] : "";
+                const statusLabel = STATUS_LABEL[apt.status] || apt.status;
+                const statusTip = by ? `${apt.confirmed_by_staff_id ? "Confirmed by" : "Added by"} ${by}` : undefined;
+                const walkIn = !!apt.created_by_staff_id;
+                const assignedText = staff || (apt.status === "confirmed" || apt.status === "completed" ? "Not assigned" : "—");
+                const needsStaff = !staff && (apt.status === "confirmed" || apt.status === "completed");
+                const phone = fmtPhone(apt.client_phone || (apt.client_id ? ownerPhones[apt.client_id] : null));
+                const pills = (
+                  <>
+                    <StatusPill label={statusLabel} title={statusTip} />
+                    {walkIn && (
+                      <span className="inline-flex h-[20px] items-center rounded-[4px] border border-[#B9A24A] bg-white px-1.5 text-[11.5px] text-[#6B5200]">
+                        Walk-in
+                      </span>
+                    )}
+                  </>
+                );
+                return (
+                  <div key={apt.id}>
+                    {startsDay && (
+                      <div className="flex items-baseline gap-2 border-b border-[#DCE9E8] bg-[#EEF6F5] px-4 py-2 text-[13px]">
+                        <span className="font-bold text-[#12264F]">{safeDate(date, { weekday: "long", month: "long", day: "numeric" })}</span>
+                        {date === today && (
+                          <span className="rounded-md bg-[#12264F] px-1.5 py-px text-[11px] font-bold text-white">Today</span>
+                        )}
+                        <span className="text-[#6B7385]">
+                          {dayCounts[date]} appointment{dayCounts[date] === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={`grid gap-x-4 gap-y-2 border-b border-[#DCE9E8] bg-white px-4 py-3.5 transition last:border-b-0 hover:bg-[#F4FAF9] lg:items-center ${ROW_GRID}`}
+                    >
                       <div>
-                        <p className="text-[11px] font-semibold text-[hsl(var(--muted-foreground))]">
-                          {safeDate(apt.requested_date, { month: "short", day: "numeric" })}
+                        <p className="text-[15px] tabular-nums text-[#1B2A4A]">
+                          {apt.scheduled_time ? fmtSlot(apt.scheduled_time) : "—"}
                         </p>
-                        <p className="text-[14px] font-extrabold tabular-nums">{apt.scheduled_time ? fmtSlot(apt.scheduled_time) : "—"}</p>
                         {flag && (
-                          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[12px] font-bold ${flag.cls}`}>
+                          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11.5px] font-bold ${flag.cls}`}>
                             {flag.label}
                           </span>
                         )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 lg:hidden">{pills}</div>
                       </div>
-                      <span className="lg:hidden"><Chip label={STATUS_LABEL[apt.status]} /></span>
-                    </div>
 
-                    <div className="min-w-0">
                       <div className="min-w-0">
-                        <p className="break-words text-[14px] font-bold leading-snug" title={apt.pet_name}>{apt.pet_name}</p>
-                        <p className="truncate text-[12px] text-[hsl(var(--muted-foreground))]">
-                          {[
-                            apt.pet_species,
-                            apt.pet_age ?? petProfiles[(apt as any).pet_id]?.age,
-                            apt.pet_gender ?? petProfiles[(apt as any).pet_id]?.gender,
-                          ]
-                            .filter((v) => v !== null && v !== undefined && v !== "")
-                            .map((v, i) => i === 1 && typeof v === "number" ? `${v} yrs` : v)
-                            .join(" · ")}
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void openPatientChart(apt)}
+                          disabled={!apt.pet_id || chartLoadingId === apt.id}
+                          title={apt.pet_id ? "Open patient chart" : undefined}
+                          className={`block max-w-full break-words rounded text-left text-[15px] font-semibold leading-snug text-[#12264F] enabled:hover:underline disabled:cursor-default ${FOCUS_RING}`}
+                        >
+                          {apt.pet_name}
+                        </button>
+                        <p className="truncate text-[13px] text-[#6B7385]">{petDetailLabel(apt, breedOf(apt))}</p>
                       </div>
-                    </div>
 
-                    <div className="min-w-0">
-                      <p className="break-words text-[14px] font-semibold leading-snug" title={titleCase(apt.client_name) || undefined}>{titleCase(apt.client_name)}</p>
                       <p
-                        className="truncate whitespace-nowrap text-[12px] leading-snug text-[hsl(var(--muted-foreground))]"
-                        title={fmtPhone(apt.client_phone || (apt.client_id ? ownerPhones[apt.client_id] : null))}
+                        className="min-w-0 break-words text-[15px] leading-snug text-[#1B2A4A]"
+                        title={phone !== "—" ? phone : undefined}
                       >
-                        {fmtPhone(apt.client_phone || (apt.client_id ? ownerPhones[apt.client_id] : null))}
+                        {titleCase(apt.client_name)}
                       </p>
-                    </div>
 
-                    <p className="min-w-0 text-[14px] font-bold leading-snug">
-                      {appointmentServiceLines(apt.service).map((line) => (
-                        <span key={line} className="block">{line}</span>
-                      ))}
-                    </p>
-                    <div className="min-w-0">
+                      <p className="min-w-0 text-[15px] leading-snug text-[#1B2A4A]">
+                        {appointmentServiceLines(apt.service).map((line) => (
+                          <span key={line} className="block">{line}</span>
+                        ))}
+                      </p>
+
                       <p
                         title={[staff, ...jobs].filter(Boolean).join("\n") || "No staff assigned"}
-                        className={`break-words text-[12.5px] leading-snug ${
-                          unassigned && (active || apt.status === "completed")
-                            ? "font-bold text-[hsl(40_70%_30%)]"
-                            : "text-[hsl(var(--muted-foreground))]"
+                        className={`min-w-0 break-words text-[15px] leading-snug ${
+                          needsStaff ? "font-medium text-[#8A6212]" : staff ? "text-[#1B2A4A]" : "text-[#8A93A3]"
                         }`}
                       >
-                        {staff || "Unassigned"}
+                        {assignedText}
                       </p>
-                      {jobs.map((job) => (
-                        <p key={job} className="break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">{job}</p>
-                      ))}
-                    </div>
-                    <p className="text-[14px] font-semibold text-[hsl(var(--muted-foreground))]">
-                      {apt.created_by_staff_id ? "Walk-in" : "App"}
-                    </p>
 
-                    <div className="hidden min-w-0 lg:block">
-                      <Chip label={STATUS_LABEL[apt.status]} />
-                      {by ? (
-                        <p
-                          className="mt-1 text-[12px] leading-snug text-[hsl(var(--muted-foreground))]"
-                          title={`${apt.confirmed_by_staff_id ? "Confirmed by" : "Added by"} ${by}`}
-                        >
-                          <span className="block">{apt.confirmed_by_staff_id ? "Confirmed by" : "Added by"}</span>
-                          <span className="block break-words font-semibold text-[hsl(var(--foreground))]">{by}</span>
-                        </p>
-                      ) : null}
-                    </div>
+                      <div className="hidden flex-wrap items-center gap-1.5 lg:flex">{pills}</div>
 
-                    <AppointmentActions
-                      appointment={apt}
-                      busy={busy === apt.id}
-                      chartLoading={chartLoadingId === apt.id}
-                      onOpenChart={() => void openPatientChart(apt)}
-                      onStartVisit={() => setConfirmTarget(apt)}
-                      onAssignStaff={() => setAssignTarget(apt)}
-                      onCompleteAndBill={() => {
-                        if (!inv && !apt.assigned_staff_id && !apt.assigned_staff_name) {
-                          toast.error("Assign who handled this visit before billing it.");
-                          setAssignTarget(apt);
-                          return;
-                        }
-                        setBillTarget(apt);
-                      }}
-                    />
+                      <AppointmentActions
+                        appointment={apt}
+                        busy={busy === apt.id}
+                        hasStaff={!!staff}
+                        onConfirm={() => setConfirmTarget(apt)}
+                        onAssign={() => setAssignTarget(apt)}
+                        onView={() => openView(apt)}
+                        onBill={() => {
+                          if (!inv && !apt.assigned_staff_id && !apt.assigned_staff_name) {
+                            toast.error("Assign who handled this visit before billing it.");
+                            setAssignTarget(apt);
+                            return;
+                          }
+                          setBillTarget(apt);
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-              );
-            })
-          )}
+                );
+              })
+            )}
 
-          {!isLoading && filtered.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-              <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
-                Showing <strong className="text-[hsl(var(--foreground))]">
-                  {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)}
-                </strong> of {filtered.length}
-                {hasFilters && appointments.length !== filtered.length && ` (${appointments.length} in this period)`}
-              </p>
-              {totalPages > 1 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    disabled={currentPage === 1}
-                    onClick={() => setPage(currentPage - 1)}
-                    className={`h-9 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-30 ${FOCUS_RING}`}
-                  >
-                    Previous
-                  </button>
-                  <span className="px-1 text-[14px] font-bold" aria-live="polite">{currentPage} / {totalPages}</span>
-                  <button
-                    disabled={currentPage === totalPages}
-                    onClick={() => setPage(currentPage + 1)}
-                    className={`h-9 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-30 ${FOCUS_RING}`}
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            {!isLoading && filtered.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE9E8] px-4 py-3.5">
+                <p className="text-[13px] text-[#6B7385]">
+                  Showing <strong className="text-[#12264F]">
+                    {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)}
+                  </strong> of {filtered.length}
+                  {hasFilters && appointments.length !== filtered.length && ` (${appointments.length} in this period)`}
+                </p>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      disabled={currentPage === 1}
+                      onClick={() => setPage(currentPage - 1)}
+                      className={`h-9 rounded-md border border-[#14295A] bg-white px-4 text-[14px] font-bold text-[#14295A] transition hover:bg-[#E8F4F3] disabled:opacity-30 ${FOCUS_RING}`}
+                    >
+                      Previous
+                    </button>
+                    <span className="px-1 text-[14px] font-bold text-[#12264F]" aria-live="polite">{currentPage} / {totalPages}</span>
+                    <button
+                      disabled={currentPage === totalPages}
+                      onClick={() => setPage(currentPage + 1)}
+                      className={`h-9 rounded-md border border-[#14295A] bg-white px-4 text-[14px] font-bold text-[#14295A] transition hover:bg-[#E8F4F3] disabled:opacity-30 ${FOCUS_RING}`}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
         </div>
-        </section>
       </div>
       {chartPet && (
         <PatientChartDialog pet={chartPet} onClose={() => setChartPet(null)} />
@@ -2328,6 +2461,8 @@ export default function Appointments() {
       ) : (
         <BillCollectCompleteDialog
           appointment={billTarget}
+          staffOptions={staffDirectory}
+          petDetail={petDetailLabel(billTarget, breedOf(billTarget))}
           existing={billTarget.status === "completed" ? invoiceSummary[billTarget.id] : undefined}
           /* Title and name only ("Dr. Santos"), no job title. This is the
              invoice's own value: the table still uses assignedStaffLabel. */
@@ -2350,9 +2485,25 @@ export default function Appointments() {
       {assignTarget && (
         <AssignStaffDialog
           appointment={assignTarget}
+          petDetail={petDetailLabel(assignTarget, breedOf(assignTarget))}
           staffOptions={staffDirectory}
           onClose={() => setAssignTarget(null)}
           onSaved={() => { setAssignTarget(null); refresh(); }}
+        />
+      )}
+      {viewTarget && (
+        <ViewAppointmentDialog
+          appointment={viewTarget}
+          petDetail={petDetailLabel(viewTarget, breedOf(viewTarget))}
+          assignedLabel={assignedStaffLabel(viewTarget, staffMap) || (viewTarget.status === "completed" ? "Not assigned" : "—")}
+          chartLoading={chartLoadingId === viewTarget.id}
+          onClose={() => setViewTarget(null)}
+          onOpenChart={() => { const a = viewTarget; setViewTarget(null); void openPatientChart(a); }}
+          onAssign={
+            viewTarget.status === "completed" && !viewTarget.assigned_staff_id && !viewTarget.assigned_staff_name
+              ? () => { const a = viewTarget; setViewTarget(null); setAssignTarget(a); }
+              : undefined
+          }
         />
       )}
       {/* ── Reschedule ── */}
@@ -2361,7 +2512,7 @@ export default function Appointments() {
           <div className={DLG_HEAD}>
             <div className="min-w-0">
               <p className={DLG_EYEBROW}>Move the visit</p>
-              <DialogTitle className={DLG_TITLE}>Reschedule</DialogTitle>
+              <DialogTitle className={DLG_TITLE} style={SERIF}>Reschedule</DialogTitle>
               <p className={DLG_SUB}>{selected?.pet_name} · {selected?.service}</p>
             </div>
             <button onClick={() => setShowReschedule(false)} disabled={rescheduling} className={DLG_CLOSE}>
@@ -2425,7 +2576,7 @@ export default function Appointments() {
           <div className={DLG_HEAD}>
             <div className="min-w-0">
               <p className={`${DLG_EYEBROW} !text-[hsl(var(--destructive))]`}>Cancel appointment</p>
-              <DialogTitle className={DLG_TITLE}>{cancelTarget?.pet_name}</DialogTitle>
+              <DialogTitle className={DLG_TITLE} style={SERIF}>{cancelTarget?.pet_name}</DialogTitle>
               <p className={DLG_SUB}>{cancelTarget?.client_name} · {cancelTarget?.service}</p>
               <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">
                 {cancelTarget && safeDate(cancelTarget.requested_date, { weekday: "long", month: "long", day: "numeric" })}
@@ -2455,20 +2606,20 @@ export default function Appointments() {
   );
 }
 
-/* One look for every action dialog on this screen: white card, 12px corners,
-   a ruled header and footer, 40px fields and buttons. */
-const DLG = "grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[12px] border border-[hsl(var(--border))] bg-white p-0 [&>button]:hidden";
-const DLG_HEAD = "flex shrink-0 items-start justify-between gap-3 border-b border-[hsl(var(--border))] px-6 pb-3 pt-4";
-const DLG_EYEBROW = "mb-0.5 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]";
-const DLG_TITLE = "text-[22px] font-bold leading-tight tracking-[-.01em]";
-const DLG_SUB = "mt-1 truncate text-[13px] text-[hsl(var(--muted-foreground))]";
-const DLG_CLOSE = `h-9 shrink-0 rounded-[10px] px-3 text-[14px] font-bold text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
+/* One look for every action dialog on this screen: white card, gold strip on top,
+   serif title, navy and gold buttons. */
+const DLG = `grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border border-[#CFE0DE] bg-white p-0 shadow-[0_24px_60px_-20px_rgb(14_34_71/.45)] [&>button]:hidden ${GOLD_BAR}`;
+const DLG_HEAD = "flex shrink-0 items-start justify-between gap-3 border-b border-[#DCE9E8] px-6 pb-3 pt-7";
+const DLG_EYEBROW = "mb-0.5 text-[12px] font-bold uppercase tracking-[.08em] text-[#8A93A3]";
+const DLG_TITLE = "text-[24px] font-bold leading-tight tracking-[-.01em] text-[#12264F]";
+const DLG_SUB = "mt-1 truncate text-[13.5px] text-[#5F6B7D]";
+const DLG_CLOSE = `h-9 shrink-0 rounded-[10px] px-3 text-[14px] font-bold text-[#6B7385] transition hover:bg-[#E8F4F3] disabled:opacity-40 ${FOCUS_RING}`;
 const DLG_BODY = "px-6 py-4";
-const DLG_FOOT = "flex shrink-0 items-center justify-end gap-2.5 border-t border-[hsl(var(--border))] px-6 pb-4 pt-3";
-const DLG_LABEL = "mb-1 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]";
-const DLG_BTN = `h-10 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`;
-const DLG_BTN_P = `inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] ${FOCUS_RING}`;
-const DLG_BTN_D = `inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[hsl(var(--destructive))] px-5 text-[14px] font-bold text-[hsl(var(--destructive-foreground))] transition hover:opacity-90 disabled:opacity-60 ${FOCUS_RING}`;
+const DLG_FOOT = "flex shrink-0 items-center justify-end gap-2.5 border-t border-[#DCE9E8] px-6 pb-4 pt-3";
+const DLG_LABEL = "mb-1 block text-[12.5px] font-semibold text-[#6B7385]";
+const DLG_BTN = `h-10 rounded-lg border border-[#14295A] bg-white px-5 text-[14px] font-bold text-[#14295A] transition hover:bg-[#E8F4F3] disabled:opacity-40 ${FOCUS_RING}`;
+const DLG_BTN_P = `inline-flex h-10 items-center justify-center gap-2 rounded-lg px-5 text-[14px] font-bold transition hover:brightness-110 disabled:opacity-50 disabled:shadow-none ${BTN_NAVY} ${FOCUS_RING}`;
+const DLG_BTN_D = `inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[hsl(var(--destructive))] px-5 text-[14px] font-bold text-[hsl(var(--destructive-foreground))] transition hover:opacity-90 disabled:opacity-60 ${FOCUS_RING}`;
 
 function ConfirmBookingDialog({
   appointment, onClose, onDone, onReschedule,
@@ -2547,7 +2698,7 @@ function ConfirmBookingDialog({
         <div className={DLG_HEAD}>
           <div className="min-w-0">
             <p className={DLG_EYEBROW}>Confirm booking</p>
-            <DialogTitle className={DLG_TITLE}>{appointment.pet_name}</DialogTitle>
+            <DialogTitle className={DLG_TITLE} style={SERIF}>{appointment.pet_name}</DialogTitle>
             <p className={DLG_SUB}>{appointment.client_name} · {appointment.service}</p>
             <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">
               {safeDate(appointment.requested_date, { weekday: "long", month: "long", day: "numeric" })}
@@ -2621,9 +2772,13 @@ const BILL_INPUT =
   "h-10 w-full min-w-0 rounded-[9px] border border-[hsl(var(--input))] bg-white px-3 text-[14px] transition hover:border-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none";
 
 function BillCollectCompleteDialog({
-  appointment, existing, attendedBy, onClose, onSaved,
+  appointment, existing, attendedBy, staffOptions, petDetail, onClose, onSaved,
 }: {
   appointment: Appointment;
+  /* Staff accounts, so the assigned staff can be changed here if someone else took over. */
+  staffOptions: StaffOption[];
+  /* "Persian cat", for the line under the title. */
+  petDetail: string;
   existing?: { id: string; total: number; created_at: string };
   /* The staff member assigned to this visit, with their title, or null
      when nobody was assigned. Only shown on the receipt. */
@@ -2648,12 +2803,29 @@ function BillCollectCompleteDialog({
 
   const [items, setItems] = useState<LineItem[]>([]);
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
+  const [category, setCategory] = useState<string>(
+    () => (CATEGORY_ORDER as readonly string[]).find((c) => normName(c) === normName(appointment.service)) ?? "all"
+  );
   const [saving, setSaving] = useState(false);
   /* Asked once, when a price is still ₱0, before the visit is closed. */
   const [confirmZero, setConfirmZero] = useState(false);
 
   const readOnly = !!existing;
+
+  /* Assigned staff: filled in from the assignment step, changeable here. A name typed
+     in by hand (no account) shows as-is and is only replaced if another person is picked. */
+  const manualStaff = !appointment.assigned_staff_id && appointment.assigned_staff_name ? appointment.assigned_staff_name : "";
+  const initialStaff = appointment.assigned_staff_id || (manualStaff ? "__manual" : "");
+  const [staffValue, setStaffValue] = useState(initialStaff);
+  const billStaff = staffOptions.filter(
+    (s) =>
+      (s.status ? s.status === "active" || s.id === appointment.assigned_staff_id : true) &&
+      (!HIDDEN_STAFF_IDS.includes(s.id) || s.id === appointment.assigned_staff_id)
+  );
+  const applyStaff = async () => {
+    if (staffValue === initialStaff || staffValue === "__manual") return;
+    await assignStaffToAppointment(appointment.id, { staffId: staffValue || null });
+  };
 
   const { data: existingItems = [] } = useQuery({
     queryKey: ["invoice-items", existing?.id],
@@ -2722,6 +2894,7 @@ function BillCollectCompleteDialog({
     }
     setSaving(true);
     try {
+      await applyStaff();
       /* Every step can be repeated safely. If an earlier try got partway (the
          invoice was saved but completing the visit failed, say), this one
          picks up where it stopped instead of billing the visit twice. */
@@ -2826,6 +2999,7 @@ function BillCollectCompleteDialog({
   const handleCompleteWithoutBilling = async () => {
     setSaving(true);
     try {
+      await applyStaff();
       await completeAppointment(appointment.id);
       toast.success("Visit completed. Nothing billed.");
       onSaved();
@@ -2859,8 +3033,8 @@ function BillCollectCompleteDialog({
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent aria-describedby={undefined} className={
         readOnly
-          ? "max-w-[860px] grid-cols-[minmax(0,1fr)] gap-0 rounded-[12px] border border-[hsl(var(--border))] bg-white p-7 [&>button]:hidden"
-          : "!flex max-h-[96vh] max-w-[620px] flex-col gap-0 overflow-hidden rounded-[12px] border border-[hsl(var(--border))] bg-white p-0 [&>button]:hidden"
+          ? `max-w-[860px] grid-cols-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl border border-[#CFE0DE] bg-white p-7 pt-9 [&>button]:hidden ${GOLD_BAR}`
+          : `!flex max-h-[94vh] max-w-[576px] flex-col gap-0 overflow-hidden rounded-xl border border-[#CFE0DE] bg-white p-0 shadow-[0_24px_60px_-20px_rgb(14_34_71/.45)] [&>button]:hidden ${GOLD_BAR}`
       }>
         {readOnly ? (
           <>
@@ -2941,143 +3115,74 @@ function BillCollectCompleteDialog({
           </>
         ) : (
           <>
-            {/* Header and footer stay put; only the middle scrolls, so
-                the action buttons are never pushed off the bottom. */}
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[hsl(var(--border))] px-6 pb-3 pt-4">
-              <div className="min-w-0">
-                <p className="mb-0.5 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]">
-                  Bill, collect &amp; complete
-                </p>
-                <DialogTitle className="text-[22px] font-bold leading-tight tracking-[-.01em]">{appointment.pet_name}</DialogTitle>
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-[hsl(var(--muted-foreground))]">
-                  <span className="truncate">{appointment.client_name} · {appointment.service}</span>
-                  <span className="rounded-full bg-[#DDEFE6] px-2.5 py-[2px] text-[12px] font-semibold text-[#17553B]">
-                    {STATUS_LABEL[appointment.status] || appointment.status}
-                  </span>
-                </p>
-              </div>
-              <button
-                onClick={onClose}
-                className={`h-9 shrink-0 rounded-[10px] px-3 text-[14px] font-bold text-[hsl(var(--muted-foreground))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-              >
-                Close
-              </button>
+            <div className="shrink-0 px-8 pb-1 pt-9">
+              <DialogTitle style={SERIF} className="text-[26px] font-bold leading-8 tracking-[-.01em] text-[#12264F]">
+                Bill / Complete visit
+              </DialogTitle>
+              <p className="mt-2 text-[14.5px] leading-snug text-[#5F6B7D]">{visitLine(appointment, petDetail)}</p>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4 pt-3 [scrollbar-color:hsl(var(--border))_transparent] [scrollbar-width:thin]">
-              <p className="mb-2 text-[15px] font-bold">What did the visit use?</p>
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(150px,180px)] gap-2.5">
-                <label className="block min-w-0">
-                  <span className="mb-1 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]">Search services</span>
-                  <input
-                    type="search" value={search} autoComplete="off" placeholder="e.g. Regular Cut"
-                    onChange={(e) => setSearch(e.target.value)} className={BILL_INPUT}
-                  />
-                </label>
-                <label className="block min-w-0">
-                  <span className="mb-1 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]">Category</span>
-                  <select value={category} onChange={(e) => setCategory(e.target.value)} className={BILL_INPUT}>
-                    <option value="all">All</option>
-                    {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </label>
-              </div>
-              {isLoading ? (
-                <div className="flex justify-center py-4">
-                  <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
-                </div>
-              ) : visibleServices.length > 0 ? (
-                <div className="mt-2 overflow-hidden rounded-[12px] border border-[hsl(var(--border))] bg-white">
-                  {visibleServices.map((sv, i) => (
-                    <button
-                      key={sv.id}
-                      onClick={() => addItem(sv)}
-                      className={`flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition hover:bg-[hsl(var(--muted))] ${i > 0 ? "border-t border-[hsl(var(--border))]" : ""}`}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-[15px] font-bold">{sv.name}</p>
-                        {(category === "all" || sv.pricing_type !== "flat") && (
-                          <p className="truncate text-[13px] text-[hsl(var(--muted-foreground))]">
-                            {category === "all" && sv.category}
-                            {sv.pricing_type !== "flat" && `${category === "all" ? " · " : ""}${sv.pricing_type === "weight_tiered" ? "Price by pet weight" : "Price set on the day"}`}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3">
-                        <span className="text-[15px] font-bold">
-                          {sv.pricing_type === "flat" && sv.price != null ? peso(Number(sv.price)) : <span className="text-[14px] font-medium text-[hsl(var(--muted-foreground))]">Set price</span>}
-                        </span>
-                        <span className="rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-4 py-[7px] text-[14px] font-bold text-[hsl(var(--primary))]">Add</span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1.5 px-1 text-[13px] text-[hsl(var(--muted-foreground))]">
-                  {search || category !== "all"
-                    ? "Nothing matches that."
-                    : "Search or pick a category to find services."}
-                </p>
-              )}
 
-              <p className="mb-2 mt-3 text-[15px] font-bold">
-                On this invoice
-                {items.length > 0 && (
-                  <span className="ml-1 font-normal text-[hsl(var(--muted-foreground))]">({items.length})</span>
-                )}
-              </p>
-              {items.length === 0 ? (
-                <p className="rounded-[12px] border-[1.5px] border-dashed border-[hsl(var(--border))] px-4 py-4 text-center text-[14px] text-[hsl(var(--muted-foreground))]">
-                  Nothing added yet.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {items.map((item) => (
-                    <div
-                      key={item.service_id}
-                      className="rounded-[12px] border border-[hsl(var(--border))] bg-white px-3.5 pb-3 pt-1"
-                    >
+            <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-4 pt-5 [scrollbar-color:#8FB5B3_transparent] [scrollbar-width:thin]">
+              {/* Items */}
+              <div className="overflow-hidden rounded-lg border border-[#CFE0DE]">
+                <div className="flex items-center justify-between border-b-[3px] border-[#D9A62B] px-4 py-3 text-[12px] font-bold uppercase tracking-[.08em] text-white" style={{ backgroundImage: TABLE_HEAD_BG }}>
+                  <span>Item</span>
+                  <span>Amount</span>
+                </div>
+
+                {items.length === 0 ? (
+                  <div className="flex items-center justify-between gap-4 border-b border-[#DCE9E8] px-4 py-3 text-[14.5px]">
+                    <span className="text-[#6B7385]">No service added yet. Add what was done below.</span>
+                    <span className="tabular-nums text-[#6B7385]">{peso(0)}</span>
+                  </div>
+                ) : (
+                  items.map((item) => (
+                    <div key={item.service_id} className="border-b border-[#DCE9E8] px-4 py-3">
                       <div className="flex items-start justify-between gap-3">
-                        <p className="min-w-0 flex-1 pt-2 text-[15px] font-bold leading-snug">{item.service_name}</p>
-                        <button
-                          onClick={() => removeItem(item.service_id)}
-                          aria-label={`Remove ${item.service_name}`}
-                          className="min-h-9 shrink-0 px-1 text-[13px] font-bold text-[hsl(var(--destructive))] hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      <div className="flex items-end justify-between gap-3">
-                        <div className="flex items-center gap-2 pb-0.5">
-                          <button
-                            onClick={() => updateItem(item.service_id, { quantity: Math.max(1, item.quantity - 1) })}
-                            aria-label="Decrease quantity"
-                            className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] text-[20px] font-bold leading-none text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))]"
-                          >
-                            −
-                          </button>
-                          <span className="w-8 text-center text-[16px] font-bold tabular-nums">{item.quantity}</span>
-                          <button
-                            onClick={() => updateItem(item.service_id, { quantity: item.quantity + 1 })}
-                            aria-label="Increase quantity"
-                            className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] text-[20px] font-bold leading-none text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))]"
-                          >
-                            +
-                          </button>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[15px] leading-snug text-[#1B2A4A]">{item.service_name}</p>
+                          <div className="mt-1.5 flex items-center gap-2">
+                            <button
+                              onClick={() => updateItem(item.service_id, { quantity: Math.max(1, item.quantity - 1) })}
+                              aria-label="Decrease quantity"
+                              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#14295A] text-[16px] font-bold leading-none text-[#14295A] transition hover:bg-[#E8F4F3]"
+                            >
+                              −
+                            </button>
+                            <span className="w-6 text-center text-[14px] font-bold tabular-nums">{item.quantity}</span>
+                            <button
+                              onClick={() => updateItem(item.service_id, { quantity: item.quantity + 1 })}
+                              aria-label="Increase quantity"
+                              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#14295A] text-[16px] font-bold leading-none text-[#14295A] transition hover:bg-[#E8F4F3]"
+                            >
+                              +
+                            </button>
+                            <button
+                              onClick={() => removeItem(item.service_id)}
+                              aria-label={`Remove ${item.service_name}`}
+                              className="ml-2 text-[13px] font-bold text-[hsl(var(--destructive))] hover:underline"
+                            >
+                              Remove
+                            </button>
+                          </div>
                         </div>
-                        <label className="block w-36 shrink-0">
-                          <span className="mb-1 block text-[12.5px] font-semibold text-[hsl(var(--muted-foreground))]">Price (₱)</span>
-                          <input
-                            type="number" step="0.01" min="0"
-                            value={item.unit_price}
-                            onChange={(e) => updateItem(item.service_id, { unit_price: parseFloat(e.target.value) || 0 })}
-                            aria-label={`Unit price for ${item.service_name}`}
-                            className={`${BILL_INPUT} text-right font-bold`}
-                          />
+                        <label className="block w-32 shrink-0">
+                          <span className="sr-only">Price for {item.service_name}</span>
+                          <div className="relative">
+                            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[14px] text-[#6B7385]">₱</span>
+                            <input
+                              type="number" step="0.01" min="0"
+                              value={item.unit_price}
+                              onChange={(e) => updateItem(item.service_id, { unit_price: parseFloat(e.target.value) || 0 })}
+                              aria-label={`Unit price for ${item.service_name}`}
+                              className={`${FIELD} pl-7 pr-3 text-right font-semibold`}
+                            />
+                          </div>
                         </label>
                       </div>
                       {item.tiers && item.tiers.length > 0 && (
                         <div className="mt-2.5">
-                          <p className="mb-1.5 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]">Pet weight</p>
+                          <p className="mb-1.5 text-[12px] font-bold uppercase tracking-[.08em] text-[#8A93A3]">Pet weight</p>
                           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                             {item.tiers.map((t) => {
                               const on = item.unit_price === Number(t.price);
@@ -3087,10 +3192,10 @@ function BillCollectCompleteDialog({
                                   type="button"
                                   aria-pressed={on}
                                   onClick={() => updateItem(item.service_id, { unit_price: Number(t.price) })}
-                                  className={`flex h-[46px] flex-col items-center justify-center rounded-full border-[1.5px] px-1 text-[13px] font-bold leading-tight transition ${FOCUS_RING} ${
+                                  className={`flex h-[46px] flex-col items-center justify-center rounded-full border px-1 text-[13px] font-bold leading-tight transition ${FOCUS_RING} ${
                                     on
-                                      ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                                      : "border-[hsl(var(--border))] bg-[hsl(var(--muted)/.5)] hover:bg-[hsl(var(--muted))]"
+                                      ? "border-[#14295A] bg-[#14295A] text-white"
+                                      : "border-[#8FB5B3] bg-[#F4FAF9] text-[#12264F] hover:bg-[#E8F4F3]"
                                   }`}
                                 >
                                   <span className="text-[11.5px] font-medium opacity-80">{Number(t.min_weight)}–{Number(t.max_weight)} kg</span>
@@ -3102,84 +3207,146 @@ function BillCollectCompleteDialog({
                         </div>
                       )}
                       {item.unit_price <= 0 && (
-                        <p className="mt-1.5 text-[13px] font-medium text-[hsl(40_55%_30%)]">
+                        <p className="mt-1.5 text-[13px] font-medium text-[#7A5712]">
                           {item.tiers?.length ? "Pick the pet's weight range, or enter the amount." : item.variable ? "Price set on the day. Enter the amount." : "No price set."}
                         </p>
                       )}
                     </div>
-                  ))}
-                </div>
-              )}
+                  ))
+                )}
 
+                <div className="flex items-center justify-between gap-4 border-b border-[#DCE9E8] px-4 py-3 text-[14.5px] text-[#6B7385]">
+                  <span>Supplies used in this visit (none added)</span>
+                  <span className="tabular-nums">{peso(0)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-4 px-4 py-3.5" aria-live="polite">
+                  <span className="text-[16px] font-bold text-[#12264F]">Total</span>
+                  <span className="text-[18px] font-bold tabular-nums text-[#12264F]">{peso(total)}</span>
+                </div>
+              </div>
+
+              {/* Add a service */}
+              <div className="mt-4">
+                <p className="mb-2 text-[13px] font-semibold text-[#12264F]">Add a service</p>
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(130px,170px)] gap-2.5">
+                  <input
+                    type="search" value={search} autoComplete="off" placeholder="Search, e.g. Regular Cut"
+                    aria-label="Search services"
+                    onChange={(e) => setSearch(e.target.value)} className={FIELD}
+                  />
+                  <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category" className={FIELD}>
+                    <option value="all">All</option>
+                    {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                {isLoading ? (
+                  <div className="flex justify-center py-4">
+                    <Loader2 className="h-5 w-5 animate-spin text-[#14295A]" />
+                  </div>
+                ) : visibleServices.length > 0 ? (
+                  <div className="mt-2 overflow-hidden rounded-lg border border-[#CFE0DE] bg-white">
+                    {visibleServices.map((sv, i) => (
+                      <button
+                        key={sv.id}
+                        onClick={() => addItem(sv)}
+                        className={`flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition hover:bg-[#F4FAF9] ${i > 0 ? "border-t border-[#DCE9E8]" : ""}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[15px] font-semibold text-[#12264F]">{sv.name}</p>
+                          {(category === "all" || sv.pricing_type !== "flat") && (
+                            <p className="truncate text-[13px] text-[#6B7385]">
+                              {category === "all" && sv.category}
+                              {sv.pricing_type !== "flat" && `${category === "all" ? " · " : ""}${sv.pricing_type === "weight_tiered" ? "Price by pet weight" : "Price set on the day"}`}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <span className="text-[15px] font-bold text-[#12264F]">
+                            {sv.pricing_type === "flat" && sv.price != null ? peso(Number(sv.price)) : <span className="text-[14px] font-medium text-[#6B7385]">Set price</span>}
+                          </span>
+                          <span className="rounded-md border border-[#14295A] px-3.5 py-1.5 text-[14px] font-bold text-[#14295A]">Add</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1.5 px-1 text-[13px] text-[#6B7385]">
+                    {search || category !== "all" ? "Nothing matches that." : "Search or pick a category to find services."}
+                  </p>
+                )}
+              </div>
+
+              {/* Assigned staff */}
+              <label className="mt-5 block">
+                <span className="mb-2 block text-[15px] font-semibold text-[#12264F]">Assigned staff</span>
+                <div className="relative">
+                  <select
+                    value={staffValue}
+                    onChange={(e) => setStaffValue(e.target.value)}
+                    className={SELECT_GOLD}
+                  >
+                    {!staffValue && <option value="">Select staff</option>}
+                    {manualStaff && <option value="__manual">{manualStaff}</option>}
+                    {billStaff.map((s) => (
+                      <option key={s.id} value={s.id}>{staffDisplayName(s)}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7385]" />
+                </div>
+              </label>
+              <p className="mt-2 text-[13.5px] leading-snug text-[#6B7385]">
+                Filled in from the assignment step. Change it here only if someone else took over.
+              </p>
+
+              <div className={`mt-4 ${NOTE_BOX}`}>
+                Payment is cash, collected at the clinic. Completing this visit records the payment and marks the appointment Completed.
+              </div>
             </div>
+
             {confirmZero ? (
               <div
                 role="alert"
-                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border))] bg-[hsl(40_55%_95%)] px-6 pb-4 pt-3"
+                className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#E9D9A8] bg-[#FBF3DF] px-8 pb-6 pt-4"
               >
-                <p className="basis-full text-[15px] font-semibold leading-snug text-[hsl(40_55%_30%)]">
+                <p className="basis-full text-[14.5px] font-semibold leading-snug text-[#6B4A0E]">
                   {total <= 0
                     ? "Nothing to collect yet. The visit will be completed with no amount and flagged as \u201CNo amount\u201D until you enter the price from Manage."
                     : `${unpriced.map((i) => i.service_name).join(", ")} ${unpriced.length === 1 ? "is" : "are"} priced at \u20B10. Complete anyway? ${unpriced.length === 1 ? "That line" : "Those lines"} will be billed at \u20B10.`}
                 </p>
                 <div className="ml-auto flex gap-3">
-                  <button
-                    onClick={() => setConfirmZero(false)}
-                    disabled={saving}
-                    className="h-10 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40"
-                  >
+                  <button onClick={() => setConfirmZero(false)} disabled={saving} className={MODAL_BTN}>
                     Go back
                   </button>
-                  <button
-                    onClick={() => void handleBillCollectComplete(true)}
-                    disabled={saving}
-                    className="flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] disabled:opacity-40"
-                  >
+                  <button onClick={() => void handleBillCollectComplete(true)} disabled={saving} className={MODAL_BTN_P}>
                     {saving ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <>Complete anyway</>}
                   </button>
                 </div>
               </div>
             ) : (
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[hsl(var(--border))] bg-white px-6 pb-4 pt-3">
-              <div className="flex basis-full items-center justify-between gap-4" aria-live="polite">
-                <div className="min-w-0">
-                  <p className="text-[15px] font-bold">Total to collect</p>
-                  <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
-                    {items.length > 0
-                      ? `${items.length} item${items.length === 1 ? "" : "s"}${unpriced.length > 0 ? " · pick a weight range or enter a price" : ""}`
-                      : "Add a service to bill this visit."}
-                  </p>
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-8 pb-7 pt-3">
+                <button
+                  onClick={handleCompleteWithoutBilling}
+                  disabled={saving || items.length > 0}
+                  title={items.length > 0 ? "Remove the added services first" : undefined}
+                  className="h-10 rounded-md px-1 text-[13.5px] font-bold text-[#14295A] underline underline-offset-4 transition hover:text-[#0E2247] disabled:opacity-40 disabled:no-underline"
+                >
+                  Complete without billing
+                </button>
+                <div className="ml-auto flex gap-3">
+                  <button onClick={onClose} disabled={saving} className={MODAL_BTN}>
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => void handleBillCollectComplete()}
+                    disabled={saving || items.length === 0}
+                    className={MODAL_BTN_P}
+                  >
+                    {saving
+                      ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
+                      : <>Bill, collect &amp; complete</>}
+                  </button>
                 </div>
-                <span className="text-[26px] font-bold leading-none tracking-[-.01em] tabular-nums text-[hsl(145_42%_27%)]">
-                  {peso(total)}
-                </span>
               </div>
-              <button
-                onClick={handleCompleteWithoutBilling}
-                disabled={saving || items.length > 0}
-                title={items.length > 0 ? "Remove the added services first" : undefined}
-                className="h-10 rounded-[10px] px-2 text-[14px] font-bold text-[hsl(var(--primary))] underline-offset-4 transition hover:underline disabled:opacity-40 disabled:no-underline"
-              >
-                Complete without billing
-              </button>
-              <div className="flex gap-3">
-                <button
-                  onClick={onClose}
-                  className="h-10 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-5 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))]"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => void handleBillCollectComplete()}
-                  disabled={saving || items.length === 0}
-                  className="flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-5 text-[14px] font-bold text-[hsl(var(--primary-foreground))] disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none"
-                >
-                  {saving
-                    ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
-                    : <>Bill, collect &amp; complete</>}
-                </button>
-              </div>
-            </div>
             )}
           </>
         )}
@@ -3272,7 +3439,7 @@ function EnterAmountDialog({
         <div className={DLG_HEAD}>
           <div className="min-w-0">
             <p className={DLG_EYEBROW}>Enter amount</p>
-            <DialogTitle className={DLG_TITLE}>{appointment.pet_name}</DialogTitle>
+            <DialogTitle className={DLG_TITLE} style={SERIF}>{appointment.pet_name}</DialogTitle>
             <p className={DLG_SUB}>{appointment.client_name} · {appointment.service}</p>
           </div>
           <button onClick={onClose} disabled={saving} className={DLG_CLOSE}>Close</button>
@@ -3393,20 +3560,46 @@ function appointmentServiceLines(service?: string | null) {
 
 /* ── Walk-in form pieces: every field has a visible label above it ── */
 const WI_SECTION = "mb-3 text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--muted-foreground))]";
-const WI_LABEL = "text-[13px] font-semibold text-[hsl(var(--foreground))]";
-const WI_INPUT = `h-11 w-full min-w-0 rounded-[10px] border border-[hsl(var(--input))] bg-white px-3.5 text-[15px] text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))] ${FOCUS_RING}`;
+const WI_LABEL = "text-[13px] font-bold text-[#0F2447]";
+const WI_INPUT = `h-11 w-full min-w-0 rounded-[14px] border border-[#CFE0DE] bg-[#F4FAF9] px-3.5 text-[15px] text-[#0F2447] placeholder:text-[#5B677B] disabled:opacity-60 ${FOCUS_RING}`;
 const WI_ERR = "mt-1 text-[13px] text-[hsl(var(--destructive))]";
+/* Navy and gold gradients for the walk-in drawer. Backgrounds only; the text on them stays light or dark enough to read. */
+const WI_HEADER_BG = "linear-gradient(90deg, #0B1F3F 0%, #0F4C5C 100%)";
+const WI_BODY_BG = "linear-gradient(180deg, #EEF6F5 0%, #FFFFFF 42%)";
+const WI_FOOT_BG = "linear-gradient(180deg, #FFFFFF, #EEF6F5)";
+const WI_BAND_BG = "linear-gradient(90deg, #DDF0EE, #F4FAF9)";
+const WI_TITLE_TEXT = {
+  backgroundImage: "linear-gradient(90deg, #FFFFFF 0%, #F3DC92 100%)",
+  WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: "#fff", display: "inline-block",
+} as const;
+const WI_STEP_TEXT = {
+  backgroundImage: "linear-gradient(90deg, #0B1F3F, #0F6B6B)",
+  WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: "#0B1F3F",
+} as const;
 
-function WiField({ id, label, required = false, children }: {
-  id: string; label: string; required?: boolean; children: React.ReactNode;
+/* "All fields are required" is said once at the top of each step, so the
+   labels carry no asterisks. */
+function WiField({ id, label, children }: {
+  id: string; label: string; children: React.ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className={WI_LABEL}>
-        {label}
-        {required && <span aria-hidden="true" className="ml-0.5 text-[hsl(var(--destructive))]">*</span>}
-      </label>
+      <label htmlFor={id} className={WI_LABEL}>{label}</label>
       {children}
+    </div>
+  );
+}
+
+/* A native select drawn like the other fields, with the chevron on the right. */
+function WiSelect({ id, value, onChange, children, disabled = false }: {
+  id: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>; children: React.ReactNode; disabled?: boolean;
+}) {
+  return (
+    <div className="relative">
+      <select id={id} value={value} onChange={onChange} disabled={disabled} className={`${WI_INPUT} appearance-none pr-10`}>
+        {children}
+      </select>
+      <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5B677B]" />
     </div>
   );
 }
@@ -3418,8 +3611,8 @@ function WiChoice({ label, options, value, onChange }: {
   return (
     <fieldset className="min-w-0">
       <legend className={`mb-1.5 ${WI_LABEL}`}>{label}</legend>
-      <div className="grid grid-cols-2 gap-2">
-        {options.map((o) => {
+      <div className="flex">
+        {options.map((o, i) => {
           const on = value === o;
           return (
             <button
@@ -3427,10 +3620,12 @@ function WiChoice({ label, options, value, onChange }: {
               type="button"
               aria-pressed={on}
               onClick={() => onChange(on ? "" : o)}
-              className={`h-11 rounded-[10px] border text-[14px] font-semibold transition ${FOCUS_RING} ${
+              className={`flex h-11 flex-1 items-center justify-center border text-[15px] font-semibold transition ${FOCUS_RING} ${
+                i === 0 ? "rounded-l-[14px]" : "rounded-r-[14px] border-l-0"
+              } ${
                 on
-                  ? "border-[hsl(var(--primary))] bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                  : "border-[hsl(var(--input))] bg-white text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]"
+                  ? "border-[#0E2247] bg-gradient-to-b from-[#22417F] to-[#0E2247] text-white"
+                  : "border-[#CFE0DE] bg-[#F4FAF9] text-[#0F2447]"
               }`}
             >
               {o}
@@ -3456,7 +3651,10 @@ function WalkInDialog({
   const [results, setResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [selectedPet, setSelectedPet] = useState<any | null>(null);
-  const [newOwnerName, setNewOwnerName] = useState("");
+  const [newFirstName, setNewFirstName] = useState("");
+  const [newLastName, setNewLastName] = useState("");
+  /* The owner is saved under one name, as before. */
+  const newOwnerName = `${newFirstName.trim()} ${newLastName.trim()}`.trim();
   const [newAddress, setNewAddress] = useState("");
   const [newMessenger, setNewMessenger] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -3468,11 +3666,16 @@ function WalkInDialog({
   const [newPetAge, setNewPetAge] = useState("");
   const [newPetGender, setNewPetGender] = useState("");
   const [newPetNeutered, setNewPetNeutered] = useState("");
-  const [service, setService] = useState("");
+  /* One or more services for the visit; saved as one booking whose service
+     is the names joined with a comma. */
+  const [services, setServices] = useState<string[]>([]);
+  const service = services.join(", ");
   const [date, setDate] = useState(toLocalISO(new Date()));
   const [time, setTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [showManageSpecies, setShowManageSpecies] = useState(false);
+  /* Step 3: the list of services under the field is open until the person closes it. */
+  const [svcOpen, setSvcOpen] = useState(true);
   const [staffId, setStaffId] = useState("");
   const { data: walkInStaff = [] } = useQuery({
     queryKey: ["staff-options"],
@@ -3484,6 +3687,15 @@ function WalkInDialog({
     queryKey: ["species-options"],
     queryFn: fetchSpeciesOptions,
   });
+  /* Breeds of the chosen species, from Settings > Species & Breed. */
+  const speciesId = species.find((sp) => sp.name === newPetSpecies)?.id;
+  const { data: breeds = [], isFetching: breedsLoading, isError: breedsError, error: breedsErrorObj } = useQuery({
+    queryKey: ["breed-options", speciesId],
+    enabled: !!speciesId,
+    queryFn: () => fetchBreedOptions(speciesId!),
+    retry: 1,
+  });
+  const breedsErrorText = String((breedsErrorObj as any)?.message || "");
 
   const { data: categories = [] } = useQuery({
     queryKey: ["booking-categories-walkin"],
@@ -3590,16 +3802,20 @@ function WalkInDialog({
     ? "Enter a valid email address."
     : "";
 
+  /* Every field is required, except the staff member (can be assigned later). */
+  const ownerFormOk = !!(
+    newFirstName.trim() && newLastName.trim() &&
+    newClientPhone.trim() && !phoneErr &&
+    newClientEmail.trim() && !emailErr &&
+    newMessenger.trim() && newAddress.trim()
+  );
+  const petFormOk = !!(
+    newPetName.trim() && newPetSpecies.trim() && newPetBreed.trim() &&
+    /^\d{1,2}$/.test(newPetAge.trim()) && newPetGender && newPetNeutered
+  );
   const canSave = mode === "new"
-    ? !!(
-        newOwnerName.trim() &&
-        !emailErr &&
-        newClientPhone.trim() && !phoneErr &&
-        newPetName.trim() && newPetSpecies.trim() &&
-        (!newPetAge.trim() || /^\d{1,2}$/.test(newPetAge.trim())) &&
-        service && date && time
-      )
-    : !!(selectedPet && service && date && time);
+    ? ownerFormOk && petFormOk && services.length > 0 && !!date && !!time
+    : !!(selectedPet && services.length > 0 && date && time);
 
   const handleSave = async () => {
     const client_name = mode === "new"
@@ -3612,7 +3828,7 @@ function WalkInDialog({
       toast.error("Owner name, pet name and species are all required.");
       return;
     }
-    if (!service) { toast.error("Pick a service."); return; }
+    if (services.length === 0) { toast.error("Pick at least one service."); return; }
     if (!date || !time) { toast.error("Set a date and time."); return; }
     if (date < toLocalISO(new Date())) { toast.error("Walk-ins can't be added to a past date."); return; }
 
@@ -3623,7 +3839,7 @@ function WalkInDialog({
     try {
       // Check the slot BEFORE creating any owner or pet rows, so a clash
       // never leaves orphaned records behind.
-      const problem = await slotProblem(date, time, undefined, { service, checkHours: true });
+      const problem = await slotProblem(date, time, undefined, { service, services, checkHours: true });
       if (problem) { toast.error(problem); return; }
       phase = "owner";
       let clientId: string | undefined = mode === "new" ? undefined : selectedPet?.owner_id;
@@ -3769,55 +3985,62 @@ function WalkInDialog({
   };
 
   const whoLabel = mode === "new" ? newPetName.trim() : selectedPet?.name;
-  const whenLabel = date
-    ? safeDate(date, { weekday: "short", month: "short", day: "numeric" }) + (time ? ` · ${fmtSlot(time)}` : "")
-    : "";
 
   /* Each step is only as complete as the fields it owns; the final save
-     still uses canSave exactly as before. */
-  const patientOk = mode === "new"
-    ? !!(
-        newOwnerName.trim() &&
-        !emailErr &&
-        newClientPhone.trim() && !phoneErr &&
-        newPetName.trim() && newPetSpecies.trim() &&
-        (!newPetAge.trim() || /^\d{1,2}$/.test(newPetAge.trim()))
-      )
-    : !!selectedPet;
-  const stepOk = step === 1 ? patientOk : step === 2 ? !!service : step === 3 ? !!(date && time) : canSave;
-  const staffLabel = (() => {
-    const s = assignableStaff.find((x) => x.id === staffId);
-    return s ? staffDisplayName(s) : "Assign later";
-  })();
+     still uses canSave. */
+  const ownerOk = mode === "new" ? ownerFormOk : !!selectedPet;
+  const petOk = mode === "new" ? petFormOk : true;
+  const stepOk = step === 1 ? ownerOk : step === 2 ? petOk : step === 3 ? services.length > 0 : canSave;
   const patientSpecies = mode === "new" ? newPetSpecies : selectedPet?.species;
-  const patientOwner = mode === "new" ? newOwnerName.trim() : selectedPet?.client_name;
-  const missingNew = [
-    !newOwnerName.trim() && "owner name",
+  const missingOwner = [
+    !newFirstName.trim() && "first name",
+    !newLastName.trim() && "last name",
     (!newClientPhone.trim() || !!phoneErr) && "phone",
-    !!emailErr && "valid email",
-    !newPetName.trim() && "pet name",
+    (!newClientEmail.trim() || !!emailErr) && "valid email",
+    !newMessenger.trim() && "Messenger",
+    !newAddress.trim() && "address",
+  ].filter(Boolean) as string[];
+  const missingPet = [
+    !newPetName.trim() && "pet's name",
     !newPetSpecies.trim() && "species",
-    !!newPetAge.trim() && !/^\d{1,2}$/.test(newPetAge.trim()) && "age",
+    !newPetBreed.trim() && "breed",
+    !/^\d{1,2}$/.test(newPetAge.trim()) && "age",
+    !newPetGender && "sex",
+    !newPetNeutered && "neutered or spayed",
   ].filter(Boolean) as string[];
   const patientPhoto: string | undefined = mode === "new" ? undefined : selectedPet?.photo_url || undefined;
-  const footerTitle =
-    step === 1
-      ? (mode === "new"
-          ? ["New patient", [newPetName.trim(), newPetSpecies].filter(Boolean).join(", ")].filter(Boolean).join(" \u00b7 ")
-          : selectedPet ? `${selectedPet.name} \u00b7 ${selectedPet.species}` : "Pick a patient")
-    : step === 2 ? (service || "Pick a service")
-    : step === 3 ? (whenLabel || "Pick a date and time")
-    : "Ready to book";
   const footerSub =
     step === 1
       ? (mode === "new"
-          ? (missingNew.length ? `Still needed: ${missingNew.join(", ")}` : "Next: choose a service")
-          : selectedPet ? `Owner: ${selectedPet.client_name} \u00b7 Next: choose a service` : "Next: choose a service")
-    : step === 2 ? "Next: date and time"
-    : step === 3 ? "Next: review and confirm"
-    : [whoLabel, service, whenLabel].filter(Boolean).join(" · ");
+          ? (missingOwner.length ? `Still needed: ${missingOwner.join(", ")}` : "Next: pet details")
+          : selectedPet ? `${selectedPet.name} · Next: pet details` : "")
+    : step === 2 ? (mode === "new" && missingPet.length ? `Still needed: ${missingPet.join(", ")}` : "Next: service and staff")
+    : step === 3 ? "Next: date and time"
+    : [whoLabel, service].filter(Boolean).join(" · ");
+  /* Why the main button is off, read out to screen readers only. */
+  const needHint = !stepOk && footerSub.startsWith("Still needed") ? footerSub : "";
+  const clearOwner = () => {
+    setNewFirstName(""); setNewLastName(""); setNewClientPhone("");
+    setNewClientEmail(""); setNewMessenger(""); setNewAddress("");
+  };
   const goBack = () => { if (step > 1 && !saving) setStep(step - 1); else if (step === 1) onClose(); };
   const goNext = () => { if (!stepOk) return; if (step < 4) setStep(step + 1); else handleSave(); };
+  /* Only when the chosen species has no breeds in Settings does the breed become a typed field, so a pet can still be saved. */
+  const noBreedList = !!newPetSpecies && !breedsLoading && breeds.length === 0;
+  /* The search results, grouped under their owner. */
+  const groups = (() => {
+    type OwnerGroup = { id: string; name: string; phone?: string | null; pets: any[] };
+    const m = new Map<string, OwnerGroup>();
+    for (const p of results) {
+      let g = m.get(p.owner_id);
+      if (!g) {
+        g = { id: p.owner_id, name: p.client_name, phone: p.client_phone, pets: [] };
+        m.set(p.owner_id, g);
+      }
+      g.pets.push(p);
+    }
+    return [...m.values()];
+  })();
   const initialOf = (n?: string) => (n || "?").slice(0, 1).toUpperCase();
   const ring = (letter: string, size: number, _on?: boolean, photo?: string | null) => (
     <PetAvatar letter={letter} size={size} photo={photo} />
@@ -3826,66 +4049,87 @@ function WalkInDialog({
   return (
     <>
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent aria-describedby={undefined} className="!fixed !inset-y-0 !right-0 !left-auto !top-0 !h-dvh !max-h-dvh !w-full sm:!w-[min(430px,34vw)] !max-w-[100vw] !translate-x-0 !translate-y-0 !flex flex-col gap-0 overflow-hidden !rounded-none border-l border-[hsl(var(--border))] bg-white p-0 shadow-[-12px_0_36px_rgb(15_36_71/.12)] [&>button]:hidden">
+      <DialogContent aria-describedby={undefined} className="!fixed !inset-y-0 !right-0 !left-auto !top-0 !h-dvh !max-h-dvh !w-full sm:!w-[580px] !max-w-[100vw] !translate-x-0 !translate-y-0 !flex flex-col gap-0 overflow-hidden !rounded-none border-0 bg-white p-0 text-[15px] leading-[1.4] text-[#0F2447] shadow-[-12px_0_32px_rgb(10_33_73/.25)] [&>button]:hidden">
 
-        <div className="shrink-0 px-5 pb-0 pt-5">
-          <div className="flex items-start gap-3">
-            <div className="min-w-0 flex-1">
-              <DialogTitle className="text-[18px] font-bold leading-6">Walk-in</DialogTitle>
-              <p className="mt-0.5 text-[13px] text-[hsl(var(--muted-foreground))]">Find the patient to check in.</p>
-            </div>
-            <button
-              onClick={onClose}
-              aria-label="Close walk-in"
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
+        {/* Header: title and one-line subtitle on the left, round close button on the right */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b-[3px] border-[#D9A62B] px-7 py-[22px]" style={{ backgroundImage: WI_HEADER_BG }}>
+          <div className="min-w-0">
+            <DialogTitle style={{ ...SERIF, ...WI_TITLE_TEXT }} className="text-[24px] font-bold leading-[1.2] tracking-normal">Add walk-in</DialogTitle>
+            <p className="mt-0.5 text-[13px] text-[#C9D3E6]">Quick check-in at the front desk</p>
           </div>
-          {/* Step progress: four segments, filled up to the current step. */}
-          <div className="mt-4 grid grid-cols-4 gap-1.5" aria-hidden="true">
-            {[1, 2, 3, 4].map((n) => (
-              <span key={n} className={`h-1 rounded-full ${n <= step ? "bg-[hsl(var(--primary))]" : "bg-[hsl(var(--border))]"}`} />
-            ))}
-          </div>
-          <p className="mt-2 text-[12.5px] text-[hsl(var(--muted-foreground))]">
-            <strong className="text-[hsl(var(--foreground))]">Step {step} of 4</strong> · {["Patient", "Service", "Date and time", "Review"][step - 1]}
-          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/55 bg-transparent p-0 text-[18px] font-semibold leading-none text-white hover:bg-white/10 ${FOCUS_RING}`}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-7 py-[22px]" style={{ backgroundImage: WI_BODY_BG }}>
+          <div className="flex gap-2" aria-hidden="true">
+            {[1, 2, 3, 4].map((n) => (
+              <span key={n} className={`h-[5px] flex-1 rounded-[9px] ${n <= step ? "bg-gradient-to-b from-[#22417F] to-[#0E2247]" : "bg-[#CFE0DE]"}`} />
+            ))}
+          </div>
+          <p className="-mt-1.5 text-[13px] font-bold text-[#1E3F7F]">Step {step} of 4</p>
+          <p className="-mt-2 rounded-xl border border-[#CFE0DE] px-4 py-3 text-[18px] font-bold" style={{ backgroundImage: WI_BAND_BG }}>
+            <span style={WI_STEP_TEXT}>
+              {step}. {step === 1 && mode === "search" ? "Find the pet or owner" : ["Owner details", "Pet details", "Service & staff", "Date & time"][step - 1]}
+            </span>
+          </p>
+          {((step === 1 && mode === "new") || (step === 2 && mode === "new") || step >= 3) && (
+            <div className="-mt-1.5 flex items-center justify-between gap-3">
+              <p className="text-[13px] text-[#5B677B]">
+                <span aria-hidden="true" className="font-bold text-[#B3341A]">*</span> All fields are required.
+              </p>
+              {step === 1 && (
+                <button
+                  type="button"
+                  onClick={() => setMode("search")}
+                  className={`shrink-0 rounded text-[13px] font-semibold text-[#1E3F7F] hover:underline ${FOCUS_RING}`}
+                >
+                  Find an existing patient
+                </button>
+              )}
+            </div>
+          )}
 
           {step === 1 && (
             <>
               {mode === "search" ? (
-                <div className="min-w-0">
-                    <div className="flex flex-col gap-1.5">
-                      <label htmlFor="wi-search" className={WI_LABEL}>Pet or owner name</label>
-                      <div className="relative">
-                        <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-                        <input
-                          id="wi-search"
-                          type="search"
-                          className={`${WI_INPUT} h-12 pl-10`}
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                          autoFocus
-                          autoComplete="off"
-                          placeholder="Search by pet or owner name"
-                        />
-                      </div>
-                      <p className="text-[13px] text-[hsl(var(--muted-foreground))]">Type at least 2 letters.</p>
+                <div className="flex min-w-0 flex-col gap-[18px]">
+                  <div>
+                    <label htmlFor="wi-search" className={`mb-1.5 block ${WI_LABEL}`}>Pet or owner name</label>
+                    <div className="flex h-12 items-center gap-2.5 rounded-[14px] border-[1.5px] border-[#CFE0DE] bg-[#F4FAF9] px-3.5 focus-within:border-[#0F2A5C] focus-within:ring-2 focus-within:ring-[#0F2A5C]/20">
+                      <Search size={18} aria-hidden="true" className="shrink-0 text-[#5B677B]" />
+                      <input
+                        id="wi-search"
+                        type="search"
+                        className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-[#0F2447] !outline-none placeholder:text-[#5B677B] [&::-webkit-search-cancel-button]:hidden"
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        autoFocus
+                        autoComplete="off"
+                        placeholder="Search by pet or owner name"
+                      />
+                      {query && (
+                        <button
+                          type="button"
+                          onClick={() => setQuery("")}
+                          aria-label="Clear search"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#DCE9E8] text-[16px] font-semibold leading-none text-[#0F2447] hover:bg-[#CFE0DE] ${FOCUS_RING}`}
+                        >
+                          <span aria-hidden="true">×</span>
+                        </button>
+                      )}
                     </div>
-                    {/* Always visible: a pet that is not registered yet goes straight to the new-patient form. */}
-                    <button
-                      type="button"
-                      onClick={() => setMode("new")}
-                      className={`mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-[10px] border border-dashed border-[hsl(var(--primary))] bg-white text-[14px] font-bold text-[hsl(var(--primary))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-                    >
-                      <Plus size={16} aria-hidden="true" />
-                      Add new owner and pet
-                    </button>
+                    {query.trim().length < 2 && (
+                      <p className="mt-1.5 text-[13px] text-[#5B677B]">Type at least 2 letters. Pet names and owner names are both searched.</p>
+                    )}
+                  </div>
                     {/* Narrow screens: the chosen patient sits right under the search box */}
                     {selectedPet && (
                       <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-[hsl(var(--primary))] bg-white px-3 py-2.5">
@@ -3925,188 +4169,247 @@ function WalkInDialog({
                           </div>
                         ))}
                       </div>
-                    ) : results.length > 0 ? (
-                      <div className="mt-5">
-                        <p className="mb-2.5 text-[13px] font-semibold text-[hsl(var(--muted-foreground))]" aria-live="polite">
-                          {results.length} match{results.length === 1 ? "" : "es"}
+                    ) : groups.length > 0 ? (
+                      <div className="flex flex-col gap-3.5">
+                        <p className="text-[13px] font-bold text-[#5B677B]" aria-live="polite">
+                          {groups.length} owner{groups.length === 1 ? "" : "s"}, {results.length} pet{results.length === 1 ? "" : "s"}
                         </p>
-                        <ul className="flex flex-col gap-2.5">
-                          {results.map((p) => (
-                            <li
-                              key={p.id}
-                              className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-[12px] border border-[hsl(var(--border))] bg-white px-4 py-3.5"
-                            >
-                              {ring(initialOf(p.name), 44, false, p.photo_url)}
-                              <div className="min-w-0">
-                                <p className="truncate text-[15px] font-bold">{p.name}</p>
-                                <p className="truncate text-[13px] text-[hsl(var(--muted-foreground))]">
-                                  {[p.species, p.age ? `${p.age} yrs` : null, p.gender].filter(Boolean).join(" · ")}
-                                </p>
-                                <p className="truncate text-[13px] text-[hsl(var(--muted-foreground))]">
-                                  <span className="font-semibold text-[hsl(var(--foreground))]">{p.client_name}</span>
-                                  {p.client_phone ? ` · ${fmtPhone(p.client_phone)}` : ""}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedPet(p); setStep(2); }}
-                                className={`h-10 rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] ${FOCUS_RING}`}
-                              >
-                                Check in
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
+                        {groups.map((g) => (
+                          <section key={g.id} aria-label={`Pets of ${g.name}`} className="overflow-hidden rounded-[14px] border border-[#CFE0DE] bg-white">
+                            <div className="flex items-baseline justify-between gap-3 bg-[#F4FAF9] px-4 py-3">
+                              <h3 className="min-w-0 truncate text-[16px] font-bold">{g.name}</h3>
+                              {g.phone && <span className="shrink-0 text-[13px] text-[#5B677B]">{fmtPhone(g.phone)}</span>}
+                            </div>
+                            <ul>
+                              {g.pets.map((p) => (
+                                <li key={p.id} className="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-[#DCE9E8] px-4 py-3">
+                                  {ring(initialOf(p.name), 44, false, p.photo_url)}
+                                  <div className="min-w-0">
+                                    <p className="truncate text-[16px] font-bold">{p.name}</p>
+                                    <p className="truncate text-[14px] text-[#5B677B]">
+                                      {[p.species, p.age ? `${p.age} yrs` : null, p.gender].filter(Boolean).join(" · ")}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => { setSelectedPet(p); setStep(2); }}
+                                    aria-label={`Select ${p.name}`}
+                                    className={`h-11 rounded-xl border-[1.5px] border-[#0F2A5C] bg-white px-5 text-[14px] font-bold text-[#0F2A5C] hover:bg-[#F4F7FC] ${FOCUS_RING}`}
+                                  >
+                                    Select
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          </section>
+                        ))}
                       </div>
                     ) : query.trim().length >= 2 ? (
-                      <div className="mt-4 rounded-[20px] border-[1.5px] border-dashed border-[hsl(var(--border))] px-4 py-6 text-center">
-                        <p className="text-[15px] text-[hsl(var(--muted-foreground))]">Nothing found.</p>
+                      <div className="rounded-[14px] border-[1.5px] border-dashed border-[#CFE0DE] px-4 py-6 text-center">
+                        <p className="text-[15px] text-[#5B677B]">Nothing found. Check the spelling, or add a new owner and pet below.</p>
                       </div>
                     ) : null}
                 </div>
               ) : (
-                <div className="mt-2 space-y-8">
-                  {/* Owner */}
-                  <section aria-labelledby="wi-owner-h">
-                    <h3 id="wi-owner-h" className={WI_SECTION}>Owner</h3>
-                    <div className="grid grid-cols-1 gap-4">
-                      <WiField id="wi-owner-name" label="Owner name" required>
-                        <input id="wi-owner-name" className={WI_INPUT} value={newOwnerName} onChange={(e) => setNewOwnerName(e.target.value)} autoComplete="name" placeholder="Full name" />
-                      </WiField>
-                      <WiField id="wi-address" label="Address">
-                        <input id="wi-address" className={WI_INPUT} value={newAddress} onChange={(e) => setNewAddress(e.target.value)} autoComplete="street-address" placeholder="Street, barangay, city" />
-                      </WiField>
-                      <WiField id="wi-phone" label="Contact number" required>
-                        <div className="flex gap-2">
-                          <div className="shrink-0 [&>div>button]:h-11 [&>div>button]:rounded-[10px] [&>div>button]:border-[hsl(var(--input))] [&>div>button]:bg-white">
-                            <PhoneCountrySelect value={newPhoneCountry} onChange={setNewPhoneCountry} />
-                          </div>
-                          <input
-                            id="wi-phone"
-                            type="tel"
-                            inputMode="tel"
-                            className={`${WI_INPUT} flex-1`}
-                            value={newClientPhone}
-                            onChange={(e) => setNewClientPhone(e.target.value)}
-                            autoComplete="off"
-                            placeholder="917 123 4567"
-                          />
-                        </div>
-                        {phoneErr && <p className={WI_ERR}>{phoneErr}</p>}
-                      </WiField>
-                      <WiField id="wi-messenger" label="Facebook Messenger">
-                        <input id="wi-messenger" className={WI_INPUT} value={newMessenger} onChange={(e) => setNewMessenger(e.target.value)} autoComplete="off" placeholder="Profile name or link" />
-                      </WiField>
-                      <details className="rounded-[10px] border border-[hsl(var(--border))] px-3.5 py-3">
-                        <summary className={`cursor-pointer text-[14px] font-semibold text-[hsl(var(--primary))] ${FOCUS_RING}`}>Add email (optional)</summary>
-                        <div className="mt-3 flex flex-col gap-1.5">
-                          <WiField id="wi-email" label="Email">
-                            <input id="wi-email" type="email" className={WI_INPUT} value={newClientEmail} onChange={(e) => setNewClientEmail(e.target.value)} autoComplete="off" placeholder="name@example.com" />
-                          </WiField>
-                          {emailErr && <p className={WI_ERR}>{emailErr}</p>}
-                          <p className="text-[13px] leading-[18px] text-[hsl(var(--muted-foreground))]">
-                            If this email is already on file, the pet is added to that owner instead of creating a duplicate.
-                          </p>
-                        </div>
-                      </details>
-                    </div>
-                  </section>
-
-                  {/* Pet */}
-                  <section aria-labelledby="wi-pet-h">
-                    <h3 id="wi-pet-h" className={WI_SECTION}>Pet</h3>
-                    <div className="grid grid-cols-1 gap-4">
-                      <WiField id="wi-pet-name" label="Pet name" required>
-                        <input id="wi-pet-name" className={WI_INPUT} value={newPetName} onChange={(e) => setNewPetName(e.target.value)} autoComplete="off" placeholder="Pet's name" />
-                      </WiField>
-                      <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-3">
-                          <label htmlFor="wi-species" className={WI_LABEL}>
-                            Species<span aria-hidden="true" className="ml-0.5 text-[hsl(var(--destructive))]">*</span>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setShowManageSpecies(true)}
-                            className={`rounded text-[13px] font-semibold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`}
-                          >
-                            Not listed? Manage
-                          </button>
-                        </div>
-                        <select
-                          id="wi-species"
-                          className={WI_INPUT}
-                          value={newPetSpecies}
-                          onChange={(e) => setNewPetSpecies(e.target.value)}
-                        >
-                          <option value="">Choose species</option>
-                          {species.map((sp) => <option key={sp.id} value={sp.name}>{sp.name}</option>)}
-                        </select>
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <WiField id="wi-first" label="First name">
+                      <input id="wi-first" className={WI_INPUT} value={newFirstName} onChange={(e) => setNewFirstName(e.target.value)} autoComplete="given-name" placeholder="First name" />
+                    </WiField>
+                    <WiField id="wi-last" label="Last name">
+                      <input id="wi-last" className={WI_INPUT} value={newLastName} onChange={(e) => setNewLastName(e.target.value)} autoComplete="family-name" placeholder="Last name" />
+                    </WiField>
+                  </div>
+                  <WiField id="wi-phone" label="Contact number">
+                    <div className="flex gap-2.5">
+                      <div className="shrink-0 [&>div>button]:h-11 [&>div>button]:w-[128px] [&>div>button]:justify-start [&>div>button]:gap-2 [&>div>button]:rounded-[14px] [&>div>button]:border-[1px] [&>div>button]:border-[#CFE0DE] [&>div>button]:bg-[#F4FAF9] [&>div>button]:px-3.5 [&>div>button]:text-[15px] [&>div>button]:font-bold [&>div>button>svg:last-child]:ml-auto">
+                        <PhoneCountrySelect value={newPhoneCountry} onChange={setNewPhoneCountry} />
                       </div>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <WiField id="wi-breed" label="Breed">
-                          <input id="wi-breed" className={WI_INPUT} value={newPetBreed} onChange={(e) => setNewPetBreed(e.target.value)} autoComplete="off" placeholder="Optional" />
-                        </WiField>
-                        <WiField id="wi-age" label="Age (years)">
-                          <input id="wi-age" type="number" min="0" max="99" inputMode="numeric" className={WI_INPUT} value={newPetAge} onChange={(e) => setNewPetAge(e.target.value)} placeholder="Optional" />
-                        </WiField>
-                      </div>
-                      <WiChoice label="Sex" options={["Male", "Female"]} value={newPetGender} onChange={setNewPetGender} />
-                      <WiChoice label="Neutered or spayed" options={["Yes", "No"]} value={newPetNeutered} onChange={setNewPetNeutered} />
+                      <input
+                        id="wi-phone"
+                        type="tel"
+                        inputMode="tel"
+                        className={`${WI_INPUT} flex-1`}
+                        value={newClientPhone}
+                        onChange={(e) => setNewClientPhone(e.target.value)}
+                        autoComplete="off"
+                        placeholder="9XX XXX XXXX"
+                      />
                     </div>
-                  </section>
-                </div>
+                    {phoneErr && <p className={WI_ERR}>{phoneErr}</p>}
+                  </WiField>
+                  <WiField id="wi-email" label="Email">
+                    <input id="wi-email" type="email" className={WI_INPUT} value={newClientEmail} onChange={(e) => setNewClientEmail(e.target.value)} autoComplete="off" placeholder="name@example.com" />
+                    {emailErr && <p className={WI_ERR}>{emailErr}</p>}
+                  </WiField>
+                  <WiField id="wi-messenger" label="FB Messenger">
+                    <input id="wi-messenger" className={WI_INPUT} value={newMessenger} onChange={(e) => setNewMessenger(e.target.value)} autoComplete="off" placeholder="Messenger name or link" />
+                  </WiField>
+                  <WiField id="wi-address" label="Address">
+                    <textarea id="wi-address" className={`${WI_INPUT} h-[84px] resize-none py-3`} value={newAddress} onChange={(e) => setNewAddress(e.target.value)} autoComplete="street-address" placeholder="Street, barangay, city" />
+                  </WiField>
+                </>
               )}
             </>
           )}
 
-          {/* Steps 2 to 4 keep their content, centred in the wider dialog */}
-          <div className="mx-auto w-full max-w-full">
-          {step === 2 && (
+          {/* Steps 2 to 4 */}
+          <>
+          {step === 2 && (mode === "new" ? (
             <>
-              <div className="mb-5 inline-flex h-11 items-center gap-2.5 rounded-full border-[1.5px] border-[hsl(var(--card-border))] bg-[hsl(var(--card))] pl-1.5 pr-4">
-                {ring(initialOf(whoLabel), 32, true, patientPhoto)}
-                <span className="text-[15px] font-bold">{whoLabel}</span>
-                {patientSpecies && <span className="text-[14px] text-[hsl(var(--muted-foreground))]">{patientSpecies}</span>}
-              </div>
-              <h3 className="text-[22px] font-bold leading-7">Which service?</h3>
-              <p className="mt-1 text-[15px] leading-[22px] text-[hsl(var(--muted-foreground))]">
-                Pick one. Date and time come next.
-              </p>
-              <div className="mt-5 flex flex-col gap-3">
-                {categories.map((c) => {
-                  const on = service === c.name;
-                  return (
+              <WiField id="wi-pet-name" label="Pet's name">
+                <input id="wi-pet-name" className={WI_INPUT} value={newPetName} onChange={(e) => setNewPetName(e.target.value)} autoComplete="off" placeholder="Pet's name" />
+              </WiField>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="wi-species" className={WI_LABEL}>Species</label>
                     <button
-                      key={c.name}
                       type="button"
-                      onClick={() => { setService(on ? "" : c.name); setTime(""); }}
-                      aria-pressed={on}
-                      className={`flex min-h-[64px] items-center gap-3.5 rounded-[20px] border-2 bg-[hsl(var(--card))] px-4 py-3 text-left transition ${FOCUS_RING} ${
-                        on ? "border-[hsl(var(--primary))]" : "border-[hsl(var(--card-border))]"
-                      }`}
+                      onClick={() => setShowManageSpecies(true)}
+                      aria-label="Manage species"
+                      className={`rounded text-[13px] font-semibold text-[#1E3F7F] hover:underline ${FOCUS_RING}`}
                     >
-                      <span className="min-w-0 flex-1 text-[16px] font-bold leading-snug">{c.name}</span>
-                      <span className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full border-2 ${on ? "border-[hsl(var(--primary))]" : "border-[#C9C5B4]"}`}>
-                        {on && <span className="h-3.5 w-3.5 rounded-full bg-[hsl(var(--primary))]" />}
-                      </span>
+                      Manage
                     </button>
-                  );
-                })}
-                {categories.length === 0 && (
-                  <p className="text-[15px] text-[hsl(var(--muted-foreground))]">No services are set up yet.</p>
-                )}
+                  </div>
+                  <WiSelect
+                    id="wi-species"
+                    value={newPetSpecies}
+                    onChange={(e) => { setNewPetSpecies(e.target.value); setNewPetBreed(""); }}
+                  >
+                    <option value="">Select species</option>
+                    {species.map((sp) => <option key={sp.id} value={sp.name}>{sp.name}</option>)}
+                  </WiSelect>
+                </div>
+                <WiField id="wi-breed" label="Breed">
+                  {noBreedList ? (
+                    <input
+                      id="wi-breed"
+                      className={WI_INPUT}
+                      value={newPetBreed}
+                      onChange={(e) => setNewPetBreed(e.target.value)}
+                      autoComplete="off"
+                      placeholder="Type the breed"
+                    />
+                  ) : (
+                    <WiSelect id="wi-breed" value={newPetBreed} onChange={(e) => setNewPetBreed(e.target.value)} disabled={!newPetSpecies}>
+                      <option value="">{!newPetSpecies ? "Select species first" : breedsLoading ? "Loading breeds…" : "Select breed"}</option>
+                      {breeds.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
+                    </WiSelect>
+                  )}
+                </WiField>
               </div>
+              <p className="-mt-2 text-[12.5px] text-[#5B677B]">
+                {noBreedList
+                  ? breedsError
+                    ? `Couldn't load the breed list for ${newPetSpecies}${breedsErrorText ? ` (${breedsErrorText})` : ""}. Type the breed for now.`
+                    : `No breeds are set up for ${newPetSpecies} in Settings › Species & Breed, so type the breed here.`
+                  : "Species and breed options come from Settings › Species & Breed. Pick a species first to see its breeds."}
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <WiField id="wi-age" label="Age">
+                  <input id="wi-age" type="number" min="0" max="99" inputMode="numeric" className={WI_INPUT} value={newPetAge} onChange={(e) => setNewPetAge(e.target.value)} placeholder="Years" />
+                </WiField>
+                <WiChoice label="Sex" options={["Male", "Female"]} value={newPetGender} onChange={setNewPetGender} />
+              </div>
+              <WiChoice label="Neutered / Spayed" options={["Yes", "No"]} value={newPetNeutered} onChange={setNewPetNeutered} />
             </>
-          )}
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                {ring(initialOf(selectedPet?.name), 48, true, patientPhoto)}
+                <div className="min-w-0">
+                  <h3 className="truncate text-[22px] font-bold leading-7">{selectedPet?.name}</h3>
+                  <p className="truncate text-[14px] text-[hsl(var(--muted-foreground))]">Existing patient</p>
+                </div>
+              </div>
+              <div className="rounded-[14px] border border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4 py-1">
+                {([
+                  ["Species", selectedPet?.species || "—"],
+                  ["Age", selectedPet?.age != null && selectedPet?.age !== "" ? `${selectedPet.age} yrs` : "—"],
+                  ["Sex", selectedPet?.gender || "—"],
+                  ["Owner", selectedPet?.client_name || "—"],
+                ] as const).map(([k, v], i, arr) => (
+                  <div key={k} className={`flex items-center justify-between gap-3 py-3 ${i < arr.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}>
+                    <span className="text-[14px] text-[hsl(var(--muted-foreground))]">{k}</span>
+                    <span className="text-[15px] font-bold">{v}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[13px] text-[hsl(var(--muted-foreground))]">To change these details, edit the pet from the Pets screen.</p>
+            </div>
+          ))}
 
           {step === 3 && (
             <>
-              <h3 className="text-[22px] font-bold leading-7">When should it be?</h3>
-              <p className="mt-1 text-[15px] leading-[22px] text-[hsl(var(--muted-foreground))]">
-                {whoLabel} · {service}
-              </p>
-              <div className="mt-5 space-y-3">
-                <FloatSelect label="Staff attending" value={staffId} onChange={(ev) => setStaffId(ev.target.value)}>
+              <div>
+                <p id="wi-services-label" className={`mb-1.5 ${WI_LABEL}`}>
+                  Services <span className="font-medium text-[#5B677B]">(choose one or more)</span>
+                </p>
+                <div className="flex min-h-11 items-center justify-between gap-2 rounded-[14px] border border-[#CFE0DE] bg-[#F4FAF9] px-3.5 py-2">
+                  {services.length > 0 ? (
+                    <span className="flex flex-wrap gap-2">
+                      {services.map((name) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => { setServices(services.filter((n) => n !== name)); setTime(""); }}
+                          aria-label={`Remove ${name}`}
+                          className={`inline-flex h-7 items-center gap-1.5 rounded-full bg-[#E3EAF6] px-2.5 text-[13px] font-bold text-[#1E3F7F] ${FOCUS_RING}`}
+                        >
+                          {name} <span aria-hidden="true">×</span>
+                        </button>
+                      ))}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSvcOpen((v) => !v)}
+                      className={`min-w-0 flex-1 rounded text-left text-[#5B677B] ${FOCUS_RING}`}
+                    >
+                      Select services
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSvcOpen((v) => !v)}
+                    aria-expanded={svcOpen}
+                    aria-controls="wi-services-list"
+                    aria-label={svcOpen ? "Hide service list" : "Show service list"}
+                    className={`shrink-0 rounded text-[#5B677B] ${FOCUS_RING}`}
+                  >
+                    <ChevronDown size={16} aria-hidden="true" className={svcOpen ? "rotate-180" : ""} />
+                  </button>
+                </div>
+                {svcOpen && (
+                  <div id="wi-services-list" role="group" aria-labelledby="wi-services-label" className="mt-1.5 overflow-hidden rounded-[14px] border border-[#CFE0DE] bg-white">
+                    {categories.map((c) => {
+                      const on = services.includes(c.name);
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={on}
+                          onClick={() => { setServices(on ? services.filter((n) => n !== c.name) : [...services, c.name]); setTime(""); }}
+                          className="flex w-full items-center gap-3 border-b border-[#DCE9E8] px-3.5 py-[11px] text-left last:border-0 hover:bg-[#F4FAF9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[hsl(var(--accent))]"
+                        >
+                          <span className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] border-[1.5px] border-[#0F2A5C] text-white ${on ? "bg-gradient-to-b from-[#22417F] to-[#0E2247]" : ""}`}>
+                            {on && <Check size={13} strokeWidth={3} aria-hidden="true" />}
+                          </span>
+                          <span>{c.name}</span>
+                        </button>
+                      );
+                    })}
+                    {categories.length === 0 && (
+                      <p className="px-3.5 py-[11px] text-[#5B677B]">No services are set up yet.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <WiField id="wi-staff" label="Assigned staff">
+                <WiSelect id="wi-staff" value={staffId} onChange={(ev) => setStaffId(ev.target.value)}>
                   <option value="">Assign later</option>
                   {assignableStaff.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -4114,90 +4417,91 @@ function WalkInDialog({
                       {[s.job_title, s.secondary_title].filter(Boolean).map((t) => ` · ${t}`).join("")}
                     </option>
                   ))}
-                </FloatSelect>
-                <div className="pt-1">
-                  <DayStrip
-                    value={date}
-                    service={service}
-                    onChange={(iso) => { setDate(iso); setTime(""); }}
-                  />
-                </div>
-              </div>
-              <div className="mb-3 mt-5 flex items-baseline justify-between gap-3">
-                <span className="text-[16px] font-bold">Time</span>
-                <span className="text-[14px] text-[hsl(var(--muted-foreground))]">Crossed-out times are not available</span>
-              </div>
-              <TimeSlotGrid date={date} value={time} onChange={setTime} service={service} />
+                </WiSelect>
+              </WiField>
             </>
           )}
 
           {step === 4 && (
-            <>
-              <h3 className="text-[22px] font-bold leading-7">Review the visit</h3>
-              <p className="mt-1 text-[15px] leading-[22px] text-[hsl(var(--muted-foreground))]">
-                Check the details, then add the walk-in.
-              </p>
-              <div className="mt-4 rounded-[24px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] px-4 py-0.5">
-                {([
-                  { k: "Patient", v: whoLabel || "—", sub: [patientSpecies, patientOwner].filter(Boolean).join(" · "), to: 1, lead: ring(initialOf(whoLabel), 48, true, patientPhoto) },
-                  { k: "Service", v: service || "—", sub: "", to: 2, lead: null },
-                  { k: "Date and time", v: whenLabel || "—", sub: "", to: 3, lead: null },
-                  { k: "Staff attending", v: staffLabel, sub: "", to: 3, lead: null },
-                ]).map((r, i, arr) => (
-                  <div key={r.k} className={`flex items-center gap-3.5 py-2.5 ${i < arr.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}>
-                    {r.lead}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] text-[hsl(var(--muted-foreground))]">{r.k}</p>
-                      <p className="truncate text-[16px] font-bold leading-snug">{r.v}</p>
-                      {r.sub && <p className="truncate text-[14px] text-[hsl(var(--muted-foreground))]">{r.sub}</p>}
-                    </div>
-                    <button
-                      onClick={() => setStep(r.to)}
-                      className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline"
-                    >
-                      Edit
-                    </button>
+            <div>
+              <div className="overflow-hidden rounded-[14px] border border-[#CFE0DE]">
+                <div className="border-b border-[#DCE9E8] px-[18px] py-3.5 text-[18px] font-bold">Select a date &amp; time</div>
+                <div className="grid grid-cols-[minmax(0,1fr)_170px]">
+                  <div className="px-[18px] py-4">
+                    <MonthPicker value={date} services={services} onChange={(iso) => { setDate(iso); setTime(""); }} />
                   </div>
-                ))}
+                  <div className="border-l border-[#DCE9E8] px-4 pt-4">
+                    <p className="mb-2.5 font-bold">
+                      {date ? safeDate(date, { weekday: "long", month: "long", day: "numeric" }) : "Select a date"}
+                    </p>
+                    <div className="h-[232px] overflow-y-auto [scrollbar-color:#8FB5B3_transparent] [scrollbar-width:thin]">
+                      <TimeSlotGrid compact date={date} value={time} onChange={setTime} service={service} services={services} />
+                    </div>
+                  </div>
+                </div>
               </div>
-            </>
+              <p className="mt-2 text-[12.5px] text-[#5B677B]">
+                Pick a date and a time. Crossed-out times are not available.
+              </p>
+            </div>
           )}
-          </div>
+          </>
         </div>
 
-        {/* Footer: summary on the left, main button on the right */}
-        {(step > 1 || mode === "new") && (
-        <div className="shrink-0 border-t border-[hsl(var(--border))] bg-white px-5 pb-4 pt-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-            {step < 4 && (
-              <div className="min-w-0">
-                <p className="truncate text-[15px] font-bold leading-5">{footerTitle}</p>
-                {footerSub && <p className="truncate text-[14px] leading-[18px] text-[hsl(var(--muted-foreground))]">{footerSub}</p>}
-              </div>
-            )}
-            <div className="flex w-full gap-2 sm:w-auto">
-              {step > 1 && (
-                <button
-                  type="button"
-                  onClick={goBack}
-                  disabled={saving}
-                  className={`h-11 rounded-lg border border-[hsl(var(--border))] px-4 text-[13px] font-semibold ${FOCUS_RING}`}
-                >
-                  Back
-                </button>
-              )}
-              <button
-                onClick={goNext}
-                disabled={saving || !stepOk}
-                className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[hsl(var(--primary))] px-4 text-[13px] font-bold text-[hsl(var(--primary-foreground))] disabled:opacity-50 sm:flex-none ${FOCUS_RING}`}
-              >
-                {saving
-                  ? <><Loader2 size={15} className="animate-spin" /> Adding…</>
-                  : step === 4 ? (mode === "new" ? "Register and check in" : "Check in") : "Continue"}
-              </button>
-            </div>
+        {/* Footer: the other way in on step 1 (search), Clear on step 1 (new owner), Back and the main button after that */}
+        {step === 1 && mode === "search" ? (
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[#CFE0DE] px-7 py-[18px]" style={{ backgroundImage: WI_FOOT_BG }}>
+            <span className="text-[14px] text-[#5B677B]">Not registered yet?</span>
+            <button
+              type="button"
+              onClick={() => setMode("new")}
+              className={`inline-flex h-11 items-center gap-2 rounded-full border-[1.5px] border-[#0F2447] bg-transparent px-5 text-[14px] font-bold text-[#0F2447] hover:bg-white ${FOCUS_RING}`}
+            >
+              <Plus size={14} strokeWidth={2.6} aria-hidden="true" />
+              Add new owner and pet
+            </button>
           </div>
-        </div>
+        ) : step === 1 ? (
+          <div className="flex shrink-0 items-center justify-end gap-[22px] border-t border-[#CFE0DE] px-7 py-[18px]" style={{ backgroundImage: WI_FOOT_BG }}>
+            {needHint && <p id="wi-step-hint" className="sr-only">{needHint}</p>}
+            <button
+              type="button"
+              onClick={clearOwner}
+              className={`rounded text-[15px] font-semibold text-[#5B677B] hover:text-[#0F2447] ${FOCUS_RING}`}
+            >
+              Clear
+            </button>
+            <button
+              onClick={goNext}
+              disabled={saving || !stepOk}
+              aria-describedby={needHint ? "wi-step-hint" : undefined}
+              className={`h-11 rounded-[14px] bg-gradient-to-b from-[#22417F] to-[#0E2247] px-7 text-[15px] font-bold text-white shadow-[0_6px_14px_rgb(15_42_92/.25)] disabled:opacity-[.35] disabled:shadow-none ${FOCUS_RING}`}
+            >
+              Next step →
+            </button>
+          </div>
+        ) : (
+          <div className="flex shrink-0 gap-3 border-t border-[#CFE0DE] px-7 py-[18px]" style={{ backgroundImage: WI_FOOT_BG }}>
+            {needHint && <p id="wi-step-hint" className="sr-only">{needHint}</p>}
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={saving}
+              className={`h-11 flex-1 rounded-full border-[1.5px] border-[#0F2447] bg-transparent text-[14px] font-bold text-[#0F2447] disabled:opacity-[.35] ${FOCUS_RING}`}
+            >
+              ← Back
+            </button>
+            <button
+              onClick={goNext}
+              disabled={saving || !stepOk}
+              aria-describedby={needHint ? "wi-step-hint" : undefined}
+              className={`flex h-11 flex-[2] items-center justify-center gap-2 rounded-[14px] bg-gradient-to-b from-[#22417F] to-[#0E2247] text-[15px] font-bold text-white shadow-[0_6px_14px_rgb(15_42_92/.25)] disabled:opacity-[.35] disabled:shadow-none ${FOCUS_RING}`}
+            >
+              {saving
+                ? <><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Adding…</>
+                : step === 4 ? "Add walk-in" : "Next step →"}
+            </button>
+          </div>
         )}
       </DialogContent>
     </Dialog>
@@ -4213,9 +4517,10 @@ function splitTitle(name: string) {
 }
 
 function AssignStaffDialog({
-  appointment, staffOptions, onClose, onSaved,
+  appointment, staffOptions, petDetail, onClose, onSaved,
 }: {
   appointment: Appointment;
+  petDetail: string;
   staffOptions: StaffOption[];
   onClose: () => void;
   onSaved: () => void;
@@ -4236,6 +4541,17 @@ function AssignStaffDialog({
       (s.status ? s.status === "active" || s.id === appointment.assigned_staff_id : true) &&
       (!HIDDEN_STAFF_IDS.includes(s.id) || s.id === appointment.assigned_staff_id)
   );
+  /* The roles on offer are the job titles staff already have, each listed once.
+     The role saved on this visit is kept in the list, so it still shows when
+     nobody on the staff list has that title any more. */
+  const roleOptions = (() => {
+    const seen = new Map<string, string>();
+    [appointment.assigned_staff_role, ...staffOptions.flatMap((s) => [s.job_title, s.secondary_title])].forEach((r) => {
+      const t = (r || "").trim();
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+    });
+    return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  })();
   const fullManualName = [manualTitle, manualName.trim()].filter(Boolean).join(" ");
   const unchanged =
     mode === "select"
@@ -4273,29 +4589,36 @@ function AssignStaffDialog({
     }
   };
 
+  const note =
+    appointment.status === "confirmed"
+      ? "The appointment stays Confirmed. The next step is Bill / Complete."
+      : appointment.status === "incoming"
+        ? "The appointment stays Pending until it is confirmed."
+        : "This visit is already completed. Only the assigned staff is updated.";
+
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent aria-describedby={undefined} className={`max-w-[440px] ${DLG}`}>
-        <div className={DLG_HEAD}>
-          <div className="min-w-0">
-            <p className={DLG_EYEBROW}>Assign staff</p>
-            <DialogTitle className={DLG_TITLE}>{appointment.pet_name}</DialogTitle>
-            <p className={DLG_SUB}>{appointment.client_name} · {appointment.service}</p>
-          </div>
-          <button onClick={onClose} className={DLG_CLOSE}>Close</button>
-        </div>
-        <div className={DLG_BODY}>
+      <DialogContent aria-describedby={undefined} className={`max-w-[576px] ${DLG}`}>
+        <div className="px-8 pb-7 pt-9">
+          <DialogTitle style={SERIF} className="text-[26px] font-bold leading-8 tracking-[-.01em] text-[#12264F]">
+            {/* Picking from the staff list is "Assign staff"; typing someone who has no account is "Add staff". */}
+            {mode === "select" ? "Assign staff" : "Add staff"}
+          </DialogTitle>
+          <p className="mt-2 text-[14.5px] leading-snug text-[#5F6B7D]">
+            {visitLine(appointment, petDetail, appointment.created_by_staff_id ? "Walk-in" : undefined)}
+          </p>
+
           {mode === "select" ? (
-            <div>
+            <div className="mt-7">
               <label className="block">
-                <span className={DLG_LABEL}>Staff member</span>
+                <span className="mb-2 block text-[15px] font-semibold text-[#12264F]">Staff</span>
                 <div className="relative">
                   <select
                     value={staffId}
                     onChange={(e) => setStaffId(e.target.value)}
-                    className={`${BILL_INPUT} appearance-none pr-10`}
+                    className={SELECT_GOLD}
                   >
-                    <option value="">Unassigned</option>
+                    <option value="">{appointment.assigned_staff_id ? "Unassigned" : "Select staff"}</option>
                     {visibleStaff.map((s) => (
                       <option key={s.id} value={s.id}>
                         {staffDisplayName(s)}
@@ -4303,61 +4626,79 @@ function AssignStaffDialog({
                       </option>
                     ))}
                   </select>
-                  <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+                  <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#6B7385]" />
                 </div>
               </label>
-              {visibleStaff.length === 0 && (
-                <p className="mt-2 text-[13px] text-[hsl(var(--muted-foreground))]">
-                  No active staff found. Add staff accounts in Staff Management, or enter someone manually below.
-                </p>
-              )}
+              <p className="mt-2 text-[13.5px] leading-snug text-[#6B7385]">
+                {visibleStaff.length === 0
+                  ? "No active staff found. Add staff accounts in Staff Management, or enter someone below."
+                  : "Lists active staff accounts."}
+              </p>
               <button
                 onClick={() => setMode("manual")}
-                className="mt-3 min-h-9 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline"
+                className="mt-1 min-h-9 text-[13.5px] font-bold text-[#14295A] underline underline-offset-4 hover:text-[#0E2247]"
               >
                 Not in the system? Enter manually
               </button>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="mt-7 space-y-3">
               <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-2.5">
                 <label className="block">
-                  <span className={DLG_LABEL}>Title</span>
+                  <span className="mb-1.5 block text-[13.5px] font-semibold text-[#12264F]">Title</span>
                   <div className="relative">
                     <select
                       value={manualTitle}
                       onChange={(e) => setManualTitle(e.target.value)}
-                      className={`${BILL_INPUT} appearance-none pr-9`}
+                      className={`${FIELD} h-12 appearance-none pr-9`}
                     >
                       <option value="">None</option>
                       {TITLES.map((t) => <option key={t}>{t}</option>)}
                     </select>
-                    <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+                    <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7385]" />
                   </div>
                 </label>
                 <label className="block min-w-0">
-                  <span className={DLG_LABEL}>Name</span>
-                  <input value={manualName} onChange={(e) => setManualName(e.target.value)} autoFocus className={BILL_INPUT} />
+                  <span className="mb-1.5 block text-[13.5px] font-semibold text-[#12264F]">Name</span>
+                  <input value={manualName} onChange={(e) => setManualName(e.target.value)} autoFocus placeholder="Full name" className={`${FIELD} h-12`} />
                 </label>
               </div>
               <label className="block">
-                <span className={DLG_LABEL}>Role (e.g. Groomer)</span>
-                <input value={manualRole} onChange={(e) => setManualRole(e.target.value)} className={BILL_INPUT} />
+                <span className="mb-1.5 block text-[13.5px] font-semibold text-[#12264F]">Role</span>
+                {roleOptions.length > 0 ? (
+                  <div className="relative">
+                    <select
+                      value={manualRole}
+                      onChange={(e) => setManualRole(e.target.value)}
+                      className={`${FIELD} h-12 appearance-none pr-9`}
+                    >
+                      <option value="">Select a role</option>
+                      {roleOptions.map((r) => <option key={r} value={r}>{r}</option>)}
+                    </select>
+                    <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7385]" />
+                  </div>
+                ) : (
+                  /* No staff have a job title yet, so there is nothing to list: type it. */
+                  <input value={manualRole} onChange={(e) => setManualRole(e.target.value)} placeholder="Role, e.g. Secretary" className={`${FIELD} h-12`} />
+                )}
               </label>
               <button
                 onClick={() => setMode("select")}
-                className="min-h-9 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline"
+                className="min-h-9 text-[13.5px] font-bold text-[#14295A] underline underline-offset-4 hover:text-[#0E2247]"
               >
                 Select from staff list instead
               </button>
             </div>
           )}
-        </div>
-        <div className={DLG_FOOT}>
-          <button onClick={onClose} className={DLG_BTN}>Cancel</button>
-          <button onClick={handleSave} disabled={saving || unchanged} className={DLG_BTN_P}>
-            {saving ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <>Save</>}
-          </button>
+
+          <div className={`mt-5 ${NOTE_BOX}`}>{note}</div>
+
+          <div className="mt-6 flex items-center justify-end gap-3">
+            <button onClick={onClose} disabled={saving} className={MODAL_BTN}>Cancel</button>
+            <button onClick={handleSave} disabled={saving || unchanged} className={MODAL_BTN_P}>
+              {saving ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : <>Assign</>}
+            </button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

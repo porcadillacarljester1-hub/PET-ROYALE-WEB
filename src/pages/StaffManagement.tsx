@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import AdminLayout from "@/components/AdminLayout";
 import AttendanceTab from "@/components/AttendanceTab";
+import { NotificationBell } from "@/components/NotificationBell";
 import { useAdminStore } from "@/store/adminStore";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,7 +16,7 @@ import {
 import {
   Check, Loader2, UserCog, ShieldCheck, ShieldOff,
   KeyRound, Trash2, AlertTriangle, Eye, EyeOff, Mail, ChevronDown, Search, Plus,
-  MoreVertical,
+  MoreVertical, User, Briefcase, Lock,
   type LucideIcon,
 } from "lucide-react";
 
@@ -108,24 +109,28 @@ const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 /* Full-bleed layout: no side margins and no max width. Every panel is a flat,
    full-width band separated by 1px lines, like the Reports and Appointments
    screens. */
-const PAGE_WRAP = "w-full";
+const PAGE_WRAP = "w-full px-5 pb-10 pt-8 sm:px-8 lg:px-10";
+/* Page title face, the same serif as Reports and Billing. */
+const SERIF = {
+  fontFamily: '"Source Serif 4","Source Serif Pro","Libre Baskerville",Georgia,"Times New Roman",serif',
+};
 /* The Attendance tab keeps the padded page it was built for. */
 const ATTENDANCE_WRAP = "mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10";
 const CARD =
   "rounded-xl border border-[hsl(var(--border))] bg-white shadow-[0_1px_2px_rgb(15_36_71/.04)]";
 /* PANEL clips row content; CARD does not. */
 const PANEL =
-  "overflow-hidden border-b border-[hsl(var(--border))] bg-white";
+  "min-w-0 overflow-hidden rounded-2xl border border-[#D6E0DD] bg-white shadow-[0_1px_2px_rgb(5_31_58/.05),0_10px_28px_-22px_rgb(5_31_58/.35)]";
 /* The table switches from stacked cards to columns at 1024px (lg). */
 const TABLE_HEAD =
-  "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.5)] px-5 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] sm:px-6 lg:grid";
+  "hidden gap-4 border-b-[3px] border-[#D9A62B] [background-image:linear-gradient(90deg,#0A2149_0%,#0F2A5C_45%,#0D4F56_100%)] px-5 py-3 text-[11px] font-bold uppercase tracking-[.08em] text-white sm:px-6 lg:grid";
 /* Segmented tabs: one soft track with a navy tab for the chosen view. */
 const SEG_TRACK =
-  "inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+  "inline-flex max-w-full gap-0 overflow-x-auto rounded-xl bg-[#EEF3F1] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const segTab = (active: boolean) =>
-  `flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
+  `flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-[14px] font-semibold transition ${FOCUS_RING} ${
     active
-      ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
+      ? "bg-[#061D3A] text-white"
       : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
   }`;
 /* Toolbar and table-state buttons. */
@@ -238,6 +243,102 @@ const BTN_SOLID =
 /* The panel every dialog on this screen sits in. */
 const DIALOG_PANEL =
   "rounded-[20px] border border-[hsl(var(--card-border))] bg-white [&>button]:hidden";
+
+/* The Add staff member dialog: a navy header band with a teal glow and the
+   gold line under it, and a title in Fraunces. The body is white with mint
+   section cards. These are backgrounds only; the text on them stays light
+   or dark enough to read. */
+const DLG_HEAD_BG =
+  "radial-gradient(circle at 100% 130%, hsl(var(--teal) / .6), transparent 60%), linear-gradient(135deg, hsl(var(--primary)), hsl(215 70% 8%))";
+const DLG_TITLE_TEXT = {
+  fontFamily: "Fraunces, Georgia, serif",
+  letterSpacing: "-.03em",
+  backgroundImage: "linear-gradient(90deg, #FFFFFF 0%, hsl(43 80% 80%) 100%)",
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  WebkitTextFillColor: "transparent",
+  color: "#fff",
+  display: "inline-block",
+} as const;
+
+/* ── Add staff dialog: mint section cards and icon-led fields ── */
+const ICON_FIELD =
+  "h-[42px] w-full rounded-[11px] border-[1.5px] border-[hsl(var(--input))] bg-white text-[15px] font-semibold shadow-[inset_0_1px_2px_rgb(15_36_71/.07)] transition focus:border-[hsl(var(--teal))] focus:outline-none focus:ring-[3px] focus:ring-[hsl(var(--teal)/.2)] disabled:opacity-50";
+
+function SectionCard({
+  icon: Icon, title, labelId, action, className = "", children,
+}: {
+  icon: LucideIcon; title: string; labelId: string; action?: React.ReactNode;
+  className?: string; children: React.ReactNode;
+}) {
+  return (
+    <section
+      aria-labelledby={labelId}
+      className={`min-w-0 rounded-[14px] border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/.3)] px-4 pb-3.5 pt-3 ${className}`}
+    >
+      <div className="mb-2.5 flex items-center gap-2.5">
+        <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full border border-[hsl(var(--border))] bg-white text-[hsl(var(--teal))]">
+          <Icon size={14} aria-hidden="true" />
+        </span>
+        <h3 id={labelId} className="text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--teal))]">{title}</h3>
+        {action && <div className="ml-auto">{action}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function IconInput({
+  label, icon: Icon, value, onChange, type = "text", trailing, className = "", ...rest
+}: {
+  label: string; icon: LucideIcon; value: string; onChange: (v: string) => void;
+  type?: string; trailing?: React.ReactNode; className?: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
+  const id = useId();
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold">{label}</label>
+      <div className="relative">
+        <Icon size={19} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--teal))]" />
+        <input
+          {...rest}
+          id={id}
+          type={type}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${ICON_FIELD} pl-11 ${trailing ? "pr-12" : "pr-3.5"}`}
+        />
+        {trailing && <div className="absolute right-1 top-1/2 -translate-y-1/2">{trailing}</div>}
+      </div>
+    </div>
+  );
+}
+
+function IconSelect({
+  label, icon: Icon, value, onChange, children, className = "",
+}: {
+  label: string; icon?: LucideIcon; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  children: React.ReactNode; className?: string;
+}) {
+  const id = useId();
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold">{label}</label>
+      <div className="relative">
+        {Icon && <Icon size={19} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--teal))]" />}
+        <select
+          id={id}
+          value={value}
+          onChange={onChange}
+          className={`${ICON_FIELD} appearance-none pr-9 ${Icon ? "pl-10" : "pl-3.5"}`}
+        >
+          {children}
+        </select>
+        <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+      </div>
+    </div>
+  );
+}
 
 /* Placeholder colour for every skeleton on this screen. Stops pulsing for
    people who have reduced motion turned on. */
@@ -553,39 +654,58 @@ function ManageJobTitlesDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className={`!flex max-h-[80vh] max-w-[520px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
-          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
-            <div>
-              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Manage job titles</DialogTitle>
-              <p className="mt-2 text-[14px] text-[hsl(var(--muted-foreground))]">What each person actually does</p>
+        <DialogContent className={`!flex max-h-[88vh] max-w-[560px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
+          {/* Header (pinned): same navy band and gold line as Add staff member */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 border-b-[3px] border-[#D9A62B] px-7 py-4"
+            style={{ backgroundImage: DLG_HEAD_BG }}
+          >
+            <div className="min-w-0">
+              <DialogTitle className="text-[26px] font-extrabold leading-[1.15]" style={DLG_TITLE_TEXT}>
+                Manage job titles
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-[13.5px] text-[hsl(215_40%_85%)]">
+                What each person actually does
+              </DialogDescription>
             </div>
             <button
+              type="button"
               onClick={close}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
+              aria-label="Close"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--primary-foreground)/.5)] bg-transparent p-0 text-[20px] font-semibold leading-none text-[hsl(var(--primary-foreground))] transition hover:bg-white/10 ${FOCUS_RING}`}
             >
-              Close
+              <span aria-hidden="true">×</span>
             </button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6 pt-6">
-            <div className="flex items-center gap-3">
-              <FloatInput
-                label="New job title"
-                hideLabel
-                placeholder="New job title"
-                value={newName}
-                onChange={setNewName}
-                onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
-                className="min-w-0 flex-1"
-              />
-              <button
-                onClick={handleAdd}
-                disabled={adding || !newName.trim()}
-                className={`${BTN_SOLID} h-12 px-6`}
-              >
-                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
-              </button>
+
+          {/* Body: the add row stays put and only the list scrolls */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3.5 bg-white px-6 py-4">
+            <div className="shrink-0 rounded-[14px] border border-[hsl(var(--border))] bg-[hsl(var(--secondary)/.3)] p-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="relative min-w-0 flex-1">
+                  <Briefcase size={19} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--teal))]" />
+                  <input
+                    type="text"
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+                    placeholder="New job title"
+                    aria-label="New job title"
+                    autoComplete="off"
+                    className={`${ICON_FIELD} pl-11 pr-3.5 placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))]`}
+                  />
+                </div>
+                <button
+                  onClick={handleAdd}
+                  disabled={adding || !newName.trim()}
+                  className={`${BTN_SOLID} h-[42px] shrink-0 px-6 ${FOCUS_RING}`}
+                >
+                  {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+                </button>
+              </div>
             </div>
-            <div className="mt-5 overflow-hidden rounded-[14px] border border-[hsl(var(--card-border))] bg-white px-4">
+
+            <div className="min-h-[120px] flex-1 overflow-y-auto rounded-[14px] border border-[hsl(var(--border))] bg-white">
               {isLoading ? (
                 <div className="flex justify-center py-8">
                   <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
@@ -595,33 +715,36 @@ function ManageJobTitlesDialog({
                   No job titles yet. Add the first one above.
                 </p>
               ) : (
-                titles.map((t, i) => (
+                titles.map((t) => (
                   <div
                     key={t.id}
-                    className={`flex items-center gap-3 py-2.5 ${i < titles.length - 1 ? "border-b border-[hsl(var(--card-border))]" : ""}`}
+                    className="flex items-center gap-3 border-b border-[hsl(var(--border)/.7)] px-3.5 py-2.5 last:border-0 hover:bg-[hsl(var(--muted)/.45)]"
                   >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--secondary)/.5)] text-[hsl(var(--teal))]">
+                      <Briefcase size={16} aria-hidden="true" />
+                    </span>
                     {editingId === t.id ? (
                       <>
-                        <FloatInput
-                          label="Name"
-                          hideLabel
-                          placeholder="Name"
+                        <input
+                          type="text"
                           value={editingName}
-                          onChange={setEditingName}
+                          onChange={(e) => setEditingName(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                          aria-label="Name"
                           autoFocus
-                          className="min-w-0 flex-1"
+                          autoComplete="off"
+                          className={`${ICON_FIELD} min-w-0 flex-1 px-3.5`}
                         />
                         <button
                           onClick={saveEdit}
                           disabled={saving}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline"
+                          className={`${BTN_SOLID} h-9 shrink-0 px-4 text-[13px] ${FOCUS_RING}`}
                         >
                           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
                         </button>
                         <button
                           onClick={() => setEditingId(null)}
-                          className="shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--muted-foreground))] hover:underline"
+                          className={`h-9 shrink-0 rounded-[10px] px-3 text-[13px] font-bold text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
                         >
                           Cancel
                         </button>
@@ -632,14 +755,14 @@ function ManageJobTitlesDialog({
                         <button
                           onClick={() => startEdit(t)}
                           aria-label={`Rename ${t.name}`}
-                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline"
+                          className={`h-9 shrink-0 rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] px-3.5 text-[13px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
                         >
                           Rename
                         </button>
                         <button
                           onClick={() => setDeleteTarget(t)}
                           aria-label={`Delete ${t.name}`}
-                          className="shrink-0 px-2 py-2 text-[14px] font-bold text-[hsl(var(--destructive))] hover:underline"
+                          className={`h-9 shrink-0 rounded-[10px] px-3 text-[13px] font-bold text-[hsl(var(--destructive))] transition hover:bg-[hsl(var(--destructive)/.08)] ${FOCUS_RING}`}
                         >
                           Delete
                         </button>
@@ -650,8 +773,9 @@ function ManageJobTitlesDialog({
               )}
             </div>
           </div>
-          <div className="shrink-0 border-t border-[hsl(var(--card-border))] px-8 py-4">
-            <button onClick={close} className={`${BTN_SOLID} h-12 w-full`}>
+
+          <div className="flex shrink-0 justify-end border-t border-[hsl(var(--border))] bg-white px-6 py-3">
+            <button onClick={close} className={`${BTN_SOLID} h-12 px-8 ${FOCUS_RING}`}>
               Done
             </button>
           </div>
@@ -806,12 +930,17 @@ export default function StaffManagement() {
     });
 
   const hasFilters = tab !== "all" || query.trim() !== "";
+  /* What still stops the account being created, in plain words. A password
+     that is typed but doesn't meet every rule yet says how many rules are left. */
+  const pwRulesLeft = PASSWORD_RULES.filter((r) => !r.test(newPassword)).length;
   const missing = [
     !newFirst.trim() && "first name",
     !newLast.trim() && "last name",
     !newJobTitle && "job title",
     !newEmail.trim() && "email",
-    !newPassword && "password",
+    !newPassword
+      ? "password"
+      : pwRulesLeft > 0 && `a valid password (${pwRulesLeft} ${pwRulesLeft === 1 ? "rule" : "rules"} left)`,
   ].filter(Boolean) as string[];
   const canSubmit = missing.length === 0;
 
@@ -1050,11 +1179,23 @@ export default function StaffManagement() {
   ];
 
   return (
-    <AdminLayout
-      title={activeView === "attendance" ? "Attendance" : "Staff Accounts"}
-      subtitle={activeView === "staff" ? "Who can sign in, and what they can do" : isStaff ? "Your attendance record" : "Daily attendance for your staff"}
-    >
+    <AdminLayout bare>
+      <div className="min-h-[calc(100dvh-52px)] bg-[linear-gradient(135deg,#fff_0%,#d3ece8_48%,#f6e7c1_100%)] text-[#142231] lg:min-h-dvh">
       <div className={PAGE_WRAP}>
+        {/* ── Header: title, with the bell at the top right as on Billing ── */}
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 style={SERIF} className="text-[30px] font-bold leading-tight tracking-[-.01em] text-[#061D3A] sm:text-[34px]">
+              {activeView === "attendance" ? "Attendance" : "Staff Accounts"}
+            </h1>
+            <p className="mt-1 text-[15px] text-[#4F6470]">
+              {activeView === "staff" ? "Who can sign in, and what they can do" : isStaff ? "Your attendance record" : "Daily attendance for your staff"}
+            </p>
+          </div>
+          <div className="hidden shrink-0 lg:block">
+            <NotificationBell />
+          </div>
+        </header>
 
         {activeView === "staff" ? (
           <>
@@ -1470,156 +1611,166 @@ export default function StaffManagement() {
 
       {/* ── Add staff member ── */}
       <Dialog open={showCreate} onOpenChange={(o) => { if (!o) setShowCreate(false); }}>
-        <DialogContent className={`!flex max-h-[96vh] max-w-[640px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
-          {/* Header (pinned) */}
-          <div className="flex shrink-0 items-start justify-between gap-3 px-8 pb-0 pt-7">
-            <div>
-              <DialogTitle className="text-[26px] font-bold leading-tight tracking-[-.02em]">Add staff member</DialogTitle>
-              <DialogDescription className="mt-2 text-[14px] text-[hsl(var(--muted-foreground))]">
+        <DialogContent className={`!flex max-h-[96vh] max-w-[960px] flex-col gap-0 overflow-hidden p-0 ${DIALOG_PANEL}`}>
+          {/* Header (pinned): navy band, gold line under it */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 border-b-[3px] border-[#D9A62B] px-7 py-4"
+            style={{ backgroundImage: DLG_HEAD_BG }}
+          >
+            <div className="min-w-0">
+              <DialogTitle className="text-[26px] font-extrabold leading-[1.15]" style={DLG_TITLE_TEXT}>
+                Add staff member
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-[13.5px] text-[hsl(215_40%_85%)]">
                 They&apos;ll use the email and password below to sign in.
               </DialogDescription>
             </div>
             <button
+              type="button"
               onClick={() => setShowCreate(false)}
-              className={`rounded-full px-1 py-2 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}
+              aria-label="Close"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--primary-foreground)/.5)] bg-transparent p-0 text-[20px] font-semibold leading-none text-[hsl(var(--primary-foreground))] transition hover:bg-white/10 ${FOCUS_RING}`}
             >
-              Close
+              <span aria-hidden="true">×</span>
             </button>
           </div>
 
-          {/* Body (scrolls if the screen is short) */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-6">
-            <p className={`${GROUP_LABEL} !mt-5`}>Who they are</p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[130px_minmax(0,1fr)_minmax(0,1fr)]">
-              <FloatSelect label="Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)}>
-                <option value="">None</option>
-                <option value="Dr.">Dr.</option>
-                <option value="Mr.">Mr.</option>
-                <option value="Ms.">Ms.</option>
-                <option value="Mrs.">Mrs.</option>
-              </FloatSelect>
-              <FloatInput label="First name" value={newFirst} onChange={setNewFirst} autoComplete="off" />
-              <FloatInput label="Last name" value={newLast} onChange={setNewLast} autoComplete="off" />
-            </div>
+          {/* Body (scrolls only if the screen is very short) */}
+          <div className="grid min-h-0 flex-1 gap-3.5 overflow-y-auto bg-white px-6 py-4 md:grid-cols-[1.25fr_1fr]">
+            <SectionCard icon={User} title="Who they are" labelId="add-who" className="md:col-span-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_minmax(0,1fr)_minmax(0,1fr)]">
+                <IconSelect label="Title" value={newTitle} onChange={(e) => setNewTitle(e.target.value)}>
+                  <option value="">None</option>
+                  <option value="Dr.">Dr.</option>
+                  <option value="Mr.">Mr.</option>
+                  <option value="Ms.">Ms.</option>
+                  <option value="Mrs.">Mrs.</option>
+                </IconSelect>
+                <IconInput label="First name" icon={User} value={newFirst} onChange={setNewFirst} autoComplete="off" />
+                <IconInput label="Last name" icon={User} value={newLast} onChange={setNewLast} autoComplete="off" />
+              </div>
+            </SectionCard>
 
-            <div className="flex items-end justify-between gap-3">
-              <p className={GROUP_LABEL}>Their role</p>
-              <button
-                type="button"
-                onClick={() => setShowManageJobTitles(true)}
-                className={`mb-3 rounded-full px-1 py-0.5 text-[14px] font-bold text-[hsl(var(--primary))] hover:underline ${FOCUS_RING}`}
-              >
-                Manage job titles
-              </button>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FloatSelect label="Job title" value={newJobTitle} onChange={(e) => setNewJobTitle(e.target.value)}>
-                <option value="">Select a job title</option>
-                {jobTitles
-                  .filter((t) => isSuperAdmin || !isClinicOwner(t.name))
-                  .map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
-              </FloatSelect>
-              <FloatSelect label="Second role (optional)" value={newSecondary} onChange={(e) => setNewSecondary(e.target.value)}>
-                <option value="">None</option>
-                {jobTitles
-                  .filter((t) => !isClinicOwner(t.name) && t.name !== newJobTitle)
-                  .map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
-              </FloatSelect>
-            </div>
-
-            <p className={GROUP_LABEL}>Sign-in details</p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FloatInput label="Email" type="email" value={newEmail} onChange={setNewEmail} autoComplete="off" />
-              <FloatInput
-                label="Temporary password"
-                type={showPassword ? "text" : "password"}
-                value={newPassword}
-                onChange={setNewPassword}
-                autoComplete="new-password"
-                maxLength={72}
-                trailing={
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className={`flex h-9 w-9 items-center justify-center rounded-full text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-                  >
-                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                  </button>
-                }
-              />
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
-              {PASSWORD_RULES.map((r) => [r.label, r.test(newPassword)] as const).map(([label, ok]) => (
-                <span
-                  key={label}
-                  className={`flex items-center gap-2 text-[13px] ${
-                    ok ? "font-semibold text-[hsl(145_42%_27%)]" : "text-[hsl(var(--muted-foreground))]"
-                  }`}
+            <SectionCard
+              icon={Briefcase}
+              title="Their role"
+              labelId="add-role"
+              action={
+                <button
+                  type="button"
+                  onClick={() => setShowManageJobTitles(true)}
+                  className={`rounded-full px-1 py-0.5 text-[13px] font-bold text-[hsl(var(--primary))] underline ${FOCUS_RING}`}
                 >
-                  {ok
-                    ? <Check size={15} strokeWidth={2.4} aria-hidden="true" />
-                    : <span className="h-[15px] w-[15px] rounded-full border-[1.5px] border-[#B9B7AA]" aria-hidden="true" />}
-                  {label}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">
-              Share it with them directly. They can change it after signing in.
-            </p>
+                  Manage job titles
+                </button>
+              }
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <IconSelect label="Job title" icon={Briefcase} value={newJobTitle} onChange={(e) => setNewJobTitle(e.target.value)}>
+                  <option value="">Select a job title</option>
+                  {jobTitles
+                    .filter((t) => isSuperAdmin || !isClinicOwner(t.name))
+                    .map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
+                </IconSelect>
+                <IconSelect label="Second role (optional)" icon={Briefcase} value={newSecondary} onChange={(e) => setNewSecondary(e.target.value)}>
+                  <option value="">None</option>
+                  {jobTitles
+                    .filter((t) => !isClinicOwner(t.name) && t.name !== newJobTitle)
+                    .map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
+                </IconSelect>
+              </div>
+            </SectionCard>
 
-            <p className={GROUP_LABEL} id="staff-access-label">Access level</p>
-            <div role="radiogroup" aria-labelledby="staff-access-label" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {([
-                ["staff", "Staff", "Day-to-day work in the system"],
-                ["admin", "Administrator", "Full access, manages staff"],
-              ] as const).map(([value, label, sub]) => {
-                const on = newRole === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => setNewRole(value)}
-                    disabled={value === "admin" && !canManageRoles}
-                    className={`flex items-start gap-3 rounded-[14px] border-2 px-4 py-4 text-left disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
-                      on
-                        ? "border-[hsl(var(--primary))] bg-[#F5F3EE]"
-                        : "border-[hsl(var(--card-border))] bg-white hover:bg-[hsl(var(--muted))]"
-                    }`}
-                  >
-                    <span
-                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                        on ? "border-[hsl(var(--primary))]" : "border-[#C9C5B4]"
+            <SectionCard icon={ShieldCheck} title="Access level" labelId="staff-access-label">
+              <div role="radiogroup" aria-labelledby="staff-access-label" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {([
+                  ["staff", "Staff", "Day-to-day work in the system"],
+                  ["admin", "Administrator", "Full access, manages staff"],
+                ] as const).map(([value, label, sub]) => {
+                  const on = newRole === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => setNewRole(value)}
+                      disabled={value === "admin" && !canManageRoles}
+                      className={`flex min-h-[62px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
+                        on
+                          ? "border-2 border-[hsl(var(--primary))] bg-[hsl(var(--muted))]"
+                          : "border-[1.5px] border-[hsl(var(--input))] bg-white hover:bg-[hsl(var(--muted))]"
                       }`}
                     >
-                      {on && <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--primary))]" />}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[15px] font-bold">{label}</span>
-                      <span className="mt-0.5 block text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{sub}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {!canManageRoles && (
-              <p className="mt-2 text-[13px] text-[hsl(var(--muted-foreground))]">
-                Only the Clinic Owner can create administrator accounts.
+                      <span
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-[hsl(var(--primary))] bg-white"
+                        aria-hidden="true"
+                      >
+                        {on && <span className="h-2.5 w-2.5 rounded-full bg-[hsl(var(--primary))]" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[15px] font-bold">{label}</span>
+                        <span className="block text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{sub}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {!canManageRoles && (
+                <p className="mt-2 text-[13px] text-[hsl(var(--muted-foreground))]">
+                  Only the Clinic Owner can create administrator accounts.
+                </p>
+              )}
+            </SectionCard>
+
+            <SectionCard icon={KeyRound} title="Sign-in details" labelId="add-signin" className="md:col-span-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <IconInput label="Email" icon={Mail} type="email" value={newEmail} onChange={setNewEmail} autoComplete="off" />
+                <IconInput
+                  label="Temporary password"
+                  icon={Lock}
+                  type={showPassword ? "text" : "password"}
+                  value={newPassword}
+                  onChange={setNewPassword}
+                  autoComplete="new-password"
+                  maxLength={72}
+                  trailing={<EyeToggle shown={showPassword} onClick={() => setShowPassword((v) => !v)} />}
+                />
+              </div>
+              {/* The password rules: one pill each, ticked as the password meets it */}
+              <ul className="mt-2.5 flex flex-wrap gap-x-2 gap-y-1.5" aria-label="Password requirements">
+                {PASSWORD_RULES.map((r) => {
+                  const ok = r.test(newPassword);
+                  return (
+                    <li
+                      key={r.id}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12.5px] font-bold ${
+                        ok
+                          ? "bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]"
+                          : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"
+                      }`}
+                    >
+                      <span aria-hidden="true">{ok ? "✓" : "○"}</span>
+                      {r.label}
+                      <span className="sr-only">{ok ? " met" : " not met yet"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="mt-2 text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">
+                Share it with them directly. They can change it after signing in.
               </p>
-            )}
+            </SectionCard>
           </div>
 
-          {/* Footer (pinned) */}
-          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--card-border))] px-8 py-4">
+          {/* Footer (pinned): what is still needed, in words */}
+          <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[hsl(var(--border))] bg-white px-6 py-3">
             {missing.length > 0 && (
               <p
-                className="mr-auto hidden min-w-0 flex-1 truncate text-[14px] text-[hsl(var(--muted-foreground))] sm:block"
-                title={`Still needed: ${missing.join(", ")}`}
+                className="mr-auto hidden min-w-0 flex-1 text-[13.5px] leading-snug text-[hsl(var(--muted-foreground))] sm:block"
                 aria-live="polite"
               >
-                {missing.length > 2 ? `${missing.length} fields still needed` : `Still needed: ${missing.join(", ")}`}
+                Still needed: {missing.join(", ")}
               </p>
             )}
             <button
@@ -1824,6 +1975,7 @@ export default function StaffManagement() {
         staff={staff}
         canUpdatePeople={canManageRoles}
       />
+      </div>
     </AdminLayout>
   );
 }

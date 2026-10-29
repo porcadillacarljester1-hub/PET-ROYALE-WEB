@@ -4,22 +4,21 @@ import { Loader2, ZoomIn, ZoomOut } from "lucide-react";
 
 /* Crop a chosen photo to a square before it is uploaded.
 
-   The picked file opens in a window with a fixed frame. Drag the photo
-   to move it, use the slider (or the + and - keys) to zoom, and the
-   frame always stays covered, so the result never has empty edges. The
-   corners are rounded only to show how the app will draw it; what is
+   Drag the photo to move it, use the slider (or the + and - keys) to zoom,
+   and the frame always stays covered, so the result never has empty edges.
+   The corners are rounded only to show how the app will draw it; what is
    handed back is a plain square image.
 
-   The photo is decoded straight from the file and drawn on a canvas,
-   never loaded through a blob: or data: image link, so a Content
-   Security Policy with a strict img-src can't block it.
+   The photo is decoded straight from the file and drawn on a canvas, never
+   through a blob: or data: image link, so a strict img-src policy can't
+   block it.
 
-   `file`     the photo to crop; the window is open while this is set.
+   `file`     the photo to crop; the dialog is open while this is set.
    `onDone`   gets the cropped image (PNG stays PNG, anything else is a
               JPEG) once the person presses Use photo.
    `onCancel` closes without doing anything. */
 
-const STAGE = 320;
+const STAGE = 240;
 const MAX_ZOOM = 4;
 const STEP = 10;
 
@@ -35,11 +34,16 @@ interface Props {
   onDone: (blob: Blob) => void | Promise<void>;
 }
 
-const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--card))]";
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-white";
 
-/* Decode without any image URL: createImageBitmap reads the file
-   directly (and applies the photo's rotation). Browsers without it fall
-   back to reading the file as a data URL. */
+/* Same controls as the Add/Edit item dialogs. */
+const BTN_OUTLINE = `inline-flex h-10 items-center justify-center rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-5 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50 ${FOCUS_RING}`;
+const BTN_SOLID = `inline-flex h-10 items-center justify-center gap-2 rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.22)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none ${FOCUS_RING}`;
+const ICON_BTN = `flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-white text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
+
+/* Decode without any image URL: createImageBitmap reads the file directly
+   (and applies the photo's rotation). Browsers without it fall back to
+   reading the file as a data URL. */
 async function decode(file: File): Promise<Source> {
   if (typeof createImageBitmap === "function") {
     try {
@@ -172,106 +176,100 @@ export default function PhotoCropper({
 
   return (
     <Dialog open={!!file} onOpenChange={(o) => { if (!o && !busy && !working) onCancel(); }}>
-      <DialogContent className="max-w-[440px] gap-0 rounded-[28px] border-2 border-[hsl(var(--card-border))] bg-[hsl(var(--card))] p-7 [&>button]:hidden">
-        <DialogTitle className="text-[24px] font-bold leading-[30px] tracking-[-.01em]">{title}</DialogTitle>
-        <DialogDescription className="mt-1 text-[15px] text-[hsl(var(--muted-foreground))]">
-          Drag the photo to move it. Use the slider to zoom.
-        </DialogDescription>
+      <DialogContent className="!flex w-[calc(100%-2rem)] max-w-[440px] flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-white p-0 shadow-[0_24px_60px_rgb(5_31_66/.35)] [&>button]:hidden">
+        <div className="shrink-0 border-b-[3px] border-[hsl(var(--accent))] bg-[linear-gradient(100deg,hsl(var(--primary))_0%,hsl(203_61%_20%)_55%,hsl(var(--teal))_100%)] px-6 py-3.5">
+          <DialogTitle className="display-face text-[24px] font-bold leading-[30px] text-white">{title}</DialogTitle>
+          <DialogDescription className="mt-0.5 text-[13px] text-white/80">
+            Drag the photo to move it. Use the slider to zoom.
+          </DialogDescription>
+        </div>
 
-        <div
-          role="group"
-          tabIndex={0}
-          aria-label="Photo frame. Use the arrow keys to move the photo, and plus or minus to zoom."
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onKeyDown={onKeyDown}
-          className={`relative mx-auto mt-5 select-none overflow-hidden bg-[#E6E3D6] ring-2 ring-[hsl(var(--primary))] ${FOCUS_RING}`}
-          style={{
-            width: STAGE,
-            height: STAGE,
-            maxWidth: "100%",
-            borderRadius: shape === "round" ? "50%" : "29%",
-            cursor: img ? "grab" : "default",
-            touchAction: "none",
-          }}
-        >
-          {img && (
-            <canvas
-              ref={stage}
-              aria-hidden="true"
-              style={{ position: "absolute", left: 0, top: 0, width: STAGE, height: STAGE, pointerEvents: "none" }}
+        <div className="grid gap-3 bg-[hsl(43_60%_98%)] px-5 pb-4 pt-4">
+          <div
+            role="group"
+            tabIndex={0}
+            aria-label="Photo frame. Use the arrow keys to move the photo, and plus or minus to zoom."
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onKeyDown={onKeyDown}
+            className={`relative mx-auto select-none overflow-hidden bg-[#E6E3D6] ring-2 ring-[hsl(var(--primary))] ${FOCUS_RING}`}
+            style={{
+              width: STAGE,
+              height: STAGE,
+              maxWidth: "100%",
+              borderRadius: shape === "round" ? "50%" : "14px",
+              cursor: img ? "grab" : "default",
+              touchAction: "none",
+            }}
+          >
+            {img && (
+              <canvas
+                ref={stage}
+                aria-hidden="true"
+                style={{ position: "absolute", left: 0, top: 0, width: STAGE, height: STAGE, pointerEvents: "none" }}
+              />
+            )}
+            {!img && !failed && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-[hsl(var(--primary))]" aria-hidden="true" />
+              </div>
+            )}
+            {failed && !img && (
+              <p role="alert" className="absolute inset-0 flex items-center justify-center px-8 text-center text-[14px] font-semibold text-[hsl(var(--destructive))]">
+                That image couldn&apos;t be opened. Choose a different photo.
+              </p>
+            )}
+            {img && (
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                <span className="absolute inset-y-0 left-1/3 w-px bg-white/40" />
+                <span className="absolute inset-y-0 left-2/3 w-px bg-white/40" />
+                <span className="absolute inset-x-0 top-1/3 h-px bg-white/40" />
+                <span className="absolute inset-x-0 top-2/3 h-px bg-white/40" />
+              </div>
+            )}
+          </div>
+
+          <div className="mx-auto flex w-full items-center gap-2 rounded-xl border border-[hsl(var(--border))] bg-white px-3 py-2" style={{ maxWidth: STAGE }}>
+            <button
+              type="button"
+              onClick={() => zoomTo(zoom - 0.25)}
+              disabled={disabled || zoom <= 1}
+              aria-label="Zoom out"
+              className={ICON_BTN}
+            >
+              <ZoomOut size={16} aria-hidden="true" />
+            </button>
+            <input
+              type="range"
+              min={1}
+              max={MAX_ZOOM}
+              step={0.01}
+              value={zoom}
+              disabled={disabled}
+              onChange={(e) => zoomTo(parseFloat(e.target.value))}
+              aria-label="Zoom"
+              className="h-2 min-w-0 flex-1 cursor-pointer accent-[hsl(var(--teal))] disabled:opacity-40"
             />
-          )}
-          {!img && !failed && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-[hsl(var(--primary))]" aria-hidden="true" />
-            </div>
-          )}
-          {failed && !img && (
-            <p role="alert" className="absolute inset-0 flex items-center justify-center px-8 text-center text-[15px] font-semibold text-[hsl(var(--destructive))]">
-              That image couldn&apos;t be opened. Choose a different photo.
-            </p>
-          )}
-          {img && (
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-              <span className="absolute inset-y-0 left-1/3 w-px bg-white/40" />
-              <span className="absolute inset-y-0 left-2/3 w-px bg-white/40" />
-              <span className="absolute inset-x-0 top-1/3 h-px bg-white/40" />
-              <span className="absolute inset-x-0 top-2/3 h-px bg-white/40" />
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => zoomTo(zoom + 0.25)}
+              disabled={disabled || zoom >= MAX_ZOOM}
+              aria-label="Zoom in"
+              className={ICON_BTN}
+            >
+              <ZoomIn size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        <div className="mx-auto mt-5 flex w-full items-center gap-3" style={{ maxWidth: STAGE }}>
-          <button
-            type="button"
-            onClick={() => zoomTo(zoom - 0.25)}
-            disabled={disabled || zoom <= 1}
-            aria-label="Zoom out"
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`}
-          >
-            <ZoomOut size={20} aria-hidden="true" />
-          </button>
-          <input
-            type="range"
-            min={1}
-            max={MAX_ZOOM}
-            step={0.01}
-            value={zoom}
-            disabled={disabled}
-            onChange={(e) => zoomTo(parseFloat(e.target.value))}
-            aria-label="Zoom"
-            className="h-2 min-w-0 flex-1 cursor-pointer accent-[hsl(var(--primary))] disabled:opacity-40"
-          />
-          <button
-            type="button"
-            onClick={() => zoomTo(zoom + 0.25)}
-            disabled={disabled || zoom >= MAX_ZOOM}
-            aria-label="Zoom in"
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`}
-          >
-            <ZoomIn size={20} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-7 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy || working}
-            className={`flex h-12 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-6 text-[16px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-40 ${FOCUS_RING}`}
-          >
+        <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--border))] bg-white px-6 py-3.5">
+          <button type="button" onClick={onCancel} disabled={busy || working} className={BTN_OUTLINE}>
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={handleDone}
-            disabled={disabled}
-            className={`flex h-12 items-center justify-center gap-2 rounded-full border-[1.5px] border-transparent bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none ${FOCUS_RING}`}
-          >
-            {working || busy ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" /> Saving…</> : "Use photo"}
+          <button type="button" onClick={handleDone} disabled={disabled} className={BTN_SOLID}>
+            {working || busy ? <><Loader2 size={15} className="animate-spin" aria-hidden="true" /> Saving…</> : "Use photo"}
           </button>
         </div>
       </DialogContent>

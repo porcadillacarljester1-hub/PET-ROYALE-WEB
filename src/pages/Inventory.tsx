@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useId } from "react";
+import { useState, useRef, useEffect, useId, Fragment } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import AdminLayout from "@/components/AdminLayout";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +20,8 @@ import {
 import {
   Plus, X, Minus, Box, Package, Loader2, Settings2, Check, Clock3,
   ChevronDown, Download, FileSpreadsheet, FileText, Search, MoreVertical,
+  Image as ImageIcon, AlignLeft, Wallet, Folder, Percent, Tag, Banknote,
+  ShieldCheck, Layers, type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { getProductImage } from "@/components/InventoryCard";
@@ -38,11 +40,11 @@ import * as XLSX from "xlsx-js-style";
    (never priced, never sold). Categories live in the shared
    `categories` table, scoped by type ('product' | 'supply').
 
-   Matches Billing and Appointments: ONE filter card (segmented status pills with count badges,
-   search, category, Categories, Export menu, Add), then one table card
-   with a soft header row, filled status pills, a Manage menu on each row
-   and a "Showing X of Y" footer. The fields, buttons
-   and table below are the same pieces those screens use.
+   Matches the new Appointments layout: underline status tabs with count
+   badges, one toolbar row (search, category, Categories, Export, Add), then a
+   rounded table card with a dark teal header, mint category bars, outlined
+   status pills, a Manage menu on each row and a "Showing X of Y" footer.
+   The fields, buttons and table below are the same pieces that screen uses.
    If either changes, move them into a shared file. */
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
@@ -55,13 +57,16 @@ const PAGE_WRAP = "mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-10";
 const BTN_SM_OUTLINE = `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 const BTN_SM_SOLID = `inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[hsl(var(--primary))] px-5 text-[14px] font-semibold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.22)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none ${FOCUS_RING}`;
 
-const BTN_SOLID =
-  "flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none";
 const BTN_OUTLINE =
   "h-12 rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] px-6 text-[16px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:opacity-50";
+const BTN_SOLID =
+  "flex h-12 items-center justify-center gap-2 rounded-full bg-[hsl(var(--primary))] px-6 text-[16px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_6px_16px_rgb(5_31_66/.26)] transition hover:opacity-90 disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] disabled:shadow-none";
 const TEXT_ACTION = "shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--primary))] hover:underline disabled:opacity-40 disabled:no-underline";
 const TEXT_DANGER = "shrink-0 px-2 py-2 text-[15px] font-bold text-[hsl(var(--destructive))] hover:underline";
-const ROW_BTN = `flex h-9 items-center justify-center whitespace-nowrap rounded-lg border-[1.5px] border-[hsl(var(--primary))] bg-transparent px-3.5 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`;
+/* The main row action ("Record sale"): a filled teal pill, like "Bill / Complete" on Appointments. */
+const ROW_BTN = `flex h-10 items-center justify-center whitespace-nowrap rounded-full bg-[hsl(var(--teal))] px-5 text-[14px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-[#E6E3D6] disabled:text-[hsl(var(--muted-foreground))] ${FOCUS_RING}`;
+/* Outlined status pill, like Confirmed / Completed / Walk-in on Appointments. */
+const PILL = "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold";
 const FIELD_ERROR = "mt-1.5 px-1 text-[14px] leading-snug text-[hsl(var(--destructive))]";
 
 /* Dropdown panel and its items, shared by the Export menu and each row's Manage menu. */
@@ -254,44 +259,94 @@ function DialogHead({
   );
 }
 
-function FormGroup({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+/* ── Add / Edit item dialog pieces ──
+   Teal header with a gold rule, cream body, grouped cards with icon badges,
+   and a white footer. Shared by Pet Essentials and Supplies. */
+const INPUT_BASE = "h-11 w-full rounded-xl border bg-white text-[15px] font-medium transition placeholder:font-normal placeholder:text-[hsl(var(--muted-foreground))] focus:border-[hsl(var(--primary))] focus:outline-none focus:ring-2 focus:ring-[hsl(var(--primary)/.15)] disabled:opacity-50";
+
+function ItemDialogShell({
+  open, title, description, busy, onClose, footer, children,
+}: {
+  open: boolean; title: string; description: string; busy: boolean;
+  onClose: () => void; footer: React.ReactNode; children: React.ReactNode;
+}) {
   return (
-    <section>
-      <h3 className="mb-2.5 text-[12px] font-bold uppercase tracking-[.04em] text-[hsl(var(--muted-foreground))]">{title}</h3>
+    <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
+      <DialogContent className="!flex max-h-[92vh] w-[calc(100%-2rem)] max-w-[760px] flex-col gap-0 overflow-hidden rounded-2xl border-0 bg-white p-0 shadow-[0_24px_60px_rgb(5_31_66/.35)] [&>button]:hidden">
+        <div className="flex shrink-0 items-center justify-between gap-4 border-b-[3px] border-[hsl(var(--accent))] bg-[linear-gradient(100deg,hsl(var(--primary))_0%,hsl(203_61%_20%)_55%,hsl(var(--teal))_100%)] px-7 py-3.5">
+          <div className="min-w-0">
+            <DialogTitle className="display-face text-[28px] font-bold leading-[34px] text-white">{title}</DialogTitle>
+            <DialogDescription className="sr-only">{description}</DialogDescription>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close"
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-white/35 text-white transition hover:bg-white/10 disabled:opacity-50 ${FOCUS_RING}`}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[hsl(43_60%_98%)] p-4">{children}</div>
+        <div className="flex shrink-0 justify-end gap-3 border-t border-[hsl(var(--border))] bg-white px-6 py-3">
+          {footer}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* Tinted card with an icon badge and an uppercase teal heading. */
+function FormCard({
+  icon: Icon, title, note, className = "", children,
+}: {
+  icon: LucideIcon; title: string; note?: string; className?: string; children: React.ReactNode;
+}) {
+  return (
+    <section className={`flex flex-col rounded-2xl border border-[hsl(var(--card-border))] bg-[hsl(160_20%_96%)] p-4 ${className}`}>
+      <header className="mb-3 flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--border))] bg-white text-[hsl(var(--primary))]">
+          <Icon size={16} aria-hidden="true" />
+        </span>
+        <h3 className="text-[12px] font-bold uppercase tracking-[.08em] text-[hsl(var(--teal))]">{title}</h3>
+      </header>
       {children}
-      {note && <p className="mt-2 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{note}</p>}
+      {note && <p className="mt-auto pt-3 text-[13px] leading-snug text-[hsl(var(--muted-foreground))]">{note}</p>}
     </section>
   );
 }
 
-function LabeledInput({
-  label, value, onChange, error, type = "text", className = "", ...rest
+/* Label above, icon inside the field, inline error below. */
+function FormInput({
+  label, icon: Icon, value, onChange, error, className = "", ...rest
 }: {
-  label: string; value: string; onChange: (v: string) => void; error?: string; type?: string; className?: string;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type">) {
+  label: string; icon: LucideIcon; value: string; onChange: (v: string) => void; error?: string; className?: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const id = useId();
   return (
     <div className={`min-w-0 ${className}`}>
       <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold">{label}</label>
-      <input
-        {...rest}
-        id={id}
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-err` : undefined}
-        className={`${FIELD_BOX} ${error ? "border-[hsl(var(--destructive))]" : "border-[hsl(var(--input))]"}`}
-      />
-      {error && <p id={`${id}-err`} role="alert" className="mt-1 text-[13px] leading-snug text-[hsl(var(--destructive))]">{error}</p>}
+      <div className="relative">
+        <Icon size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+        <input
+          {...rest}
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          className={`${INPUT_BASE} pl-10 pr-3 ${error ? "border-[hsl(var(--destructive))]" : "border-[hsl(var(--input))]"}`}
+        />
+      </div>
+      {error && <p role="alert" className="mt-1 text-[13px] leading-snug text-[hsl(var(--destructive))]">{error}</p>}
     </div>
   );
 }
 
-function LabeledSelect({
-  label, value, onChange, action, children,
+function FormSelect({
+  label, icon: Icon, value, onChange, action, children,
 }: {
-  label: string; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
+  label: string; icon: LucideIcon; value: string; onChange: React.ChangeEventHandler<HTMLSelectElement>;
   action?: React.ReactNode; children: React.ReactNode;
 }) {
   const id = useId();
@@ -302,16 +357,56 @@ function LabeledSelect({
         {action}
       </div>
       <div className="relative">
+        <Icon size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
         <select
           id={id}
           value={value}
           onChange={onChange}
-          className={`${FIELD_BOX} appearance-none border-[hsl(var(--input))] pr-9`}
+          className={`${INPUT_BASE} appearance-none border-[hsl(var(--input))] pl-10 pr-9`}
         >
           {children}
         </select>
-        <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+        <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
       </div>
+    </div>
+  );
+}
+
+function CategoryOptions({ categories, value }: { categories: Category[]; value: string }) {
+  return (
+    <>
+      <option value="">Select a category</option>
+      {value && !categories.some((c) => c.name === value) && <option value={value}>{value}</option>}
+      {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+    </>
+  );
+}
+
+/* Dashed drop area with a "Choose photo" button, replacing the browser file input. */
+function PhotoDrop({
+  id, preview, fileName, onSelect, fallback, contain,
+}: {
+  id: string; preview: string | null | undefined; fileName?: string;
+  onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  fallback: React.ReactNode; contain?: boolean;
+}) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center rounded-xl border-2 border-dashed border-[hsl(var(--input))] bg-white px-3 py-4 text-center">
+      <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-[hsl(174_40%_92%)]">
+        {preview
+          ? <img src={preview} alt="" className={contain ? "h-full w-full object-contain p-1" : "h-full w-full object-cover"} />
+          : fallback}
+      </div>
+      <input id={id} type="file" accept="image/*" onChange={onSelect} className="peer sr-only" />
+      <label
+        htmlFor={id}
+        className={`${BTN_SM_OUTLINE} mt-3 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-[hsl(var(--accent))] peer-focus-visible:ring-offset-2`}
+      >
+        Choose photo
+      </label>
+      <p className="mt-2 max-w-full truncate text-[13px] text-[hsl(var(--muted-foreground))]">
+        {fileName || (preview ? "Tap to replace" : "Optional")}
+      </p>
     </div>
   );
 }
@@ -374,7 +469,6 @@ function ManageCategoriesDialog({
   const { data: products = [] } = useQuery({ queryKey: ["products"], queryFn: fetchProducts, enabled: open && type === "product" });
   const { data: supplies = [] } = useQuery({ queryKey: ["inventory"], queryFn: fetchInventory, enabled: open && type === "supply" });
   const items: { category: string }[] = type === "product" ? products : supplies;
-  const noun = type === "product" ? "product" : "suppl";
   const countFor = (name: string) => items.filter((i) => i.category === name).length;
   const countLabel = (n: number) =>
     type === "product" ? `${n} product${n === 1 ? "" : "s"}` : `${n} suppl${n === 1 ? "y" : "ies"}`;
@@ -452,77 +546,90 @@ function ManageCategoriesDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className={`${DLG} max-h-[80vh] max-w-[520px]`}>
-          <DialogHead
-            title="Manage categories"
-            description={type === "product" ? "Pet Essentials" : "Supplies"}
-            showDescription
-            onClose={close}
-          />
-          <div className="flex shrink-0 gap-2 border-b border-[hsl(var(--border))] px-6 py-4">
-            <input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
-              placeholder="New category"
-              aria-label="New category"
-              autoComplete="off"
-              className={`${FIELD_BOX} min-w-0 flex-1 border-[hsl(var(--input))]`}
-            />
-            <button onClick={handleAdd} disabled={adding || !newName.trim()} className={`${BTN_SM_OUTLINE} shrink-0`}>
-              {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
+      <ItemDialogShell
+        open={open}
+        busy={adding || saving}
+        onClose={close}
+        title="Manage categories"
+        description={type === "product" ? "Categories for Pet Essentials" : "Categories for Supplies"}
+        footer={<button onClick={close} className={BTN_SM_SOLID}>Done</button>}
+      >
+        <div className="grid gap-4">
+          <FormCard icon={Plus} title="Add a category">
+            <div className="flex gap-2">
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }}
+                placeholder={type === "product" ? "e.g. Dental Care" : "e.g. Medicines"}
+                aria-label="New category"
+                autoComplete="off"
+                className={`${INPUT_BASE} min-w-0 flex-1 border-[hsl(var(--input))] px-3.5`}
+              />
+              <button
+                onClick={handleAdd}
+                disabled={adding || !newName.trim()}
+                className={`${BTN_SM_SOLID} shrink-0`}
+              >
+                {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+              </button>
+            </div>
+          </FormCard>
+
+          <FormCard icon={Folder} title={`Categories · ${categories.length}`}>
             {isLoading ? (
-              <div className="flex justify-center py-10">
-                <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" />
+              <div className="flex justify-center py-8">
+                <Loader2 className="h-5 w-5 animate-spin text-[hsl(var(--primary))]" aria-hidden="true" />
               </div>
             ) : categories.length === 0 ? (
-              <p className="px-6 py-10 text-center text-[14px] text-[hsl(var(--muted-foreground))]">
+              <p className="py-6 text-center text-[14px] text-[hsl(var(--muted-foreground))]">
                 No categories yet. Add the first one above.
               </p>
             ) : (
-              categories.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex min-h-[56px] items-center gap-2 border-b border-[hsl(var(--border)/.7)] px-6 py-2 hover:bg-[hsl(var(--muted)/.35)]"
-                >
-                  {editingId === c.id ? (
-                    <>
-                      <input
-                        value={editingName}
-                        onChange={(e) => setEditingName(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
-                        aria-label="Name"
-                        autoFocus
-                        className={`${FIELD_BOX} min-w-0 flex-1 border-[hsl(var(--input))]`}
-                      />
-                      <button onClick={saveEdit} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--primary))]`}>
-                        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
-                      </button>
-                      <button onClick={() => setEditingId(null)} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--muted-foreground))]`}>
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <span className="min-w-0 flex-1 break-words text-[14px] font-semibold leading-snug">{c.name}</span>
-                      <span className="shrink-0 text-[13px] text-[hsl(var(--muted-foreground))]">{countLabel(countFor(c.name))}</span>
-                      <button onClick={() => startEdit(c)} aria-label={`Rename ${c.name}`} className={ROW_TEXT}>Rename</button>
-                      <button onClick={() => setDeleteTarget(c)} aria-label={`Delete ${c.name}`} className={`${ROW_TEXT} text-[hsl(var(--destructive))]`}>Delete</button>
-                    </>
-                  )}
-                </div>
-              ))
+              <ul className="grid gap-2">
+                {categories.map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex min-h-[52px] items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-white px-4 py-2"
+                  >
+                    {editingId === c.id ? (
+                      <>
+                        <input
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditingId(null); }}
+                          aria-label="Category name"
+                          autoFocus
+                          className={`${INPUT_BASE} min-w-0 flex-1 border-[hsl(var(--input))] px-3`}
+                        />
+                        <button onClick={saveEdit} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--primary))]`}>
+                          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}
+                        </button>
+                        <button onClick={() => setEditingId(null)} disabled={saving} className={`${ROW_TEXT} text-[hsl(var(--muted-foreground))]`}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug">{c.name}</span>
+                        <span className="shrink-0 rounded-full bg-[hsl(var(--muted))] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-[hsl(var(--muted-foreground))]">
+                          {countLabel(countFor(c.name))}
+                        </span>
+                        <button onClick={() => startEdit(c)} aria-label={`Rename ${c.name}`} className={`${ROW_TEXT} text-[hsl(var(--primary))]`}>
+                          Rename
+                        </button>
+                        <button onClick={() => setDeleteTarget(c)} aria-label={`Delete ${c.name}`} className={`${ROW_TEXT} text-[hsl(var(--destructive))]`}>
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
-          <div className={DLG_FOOT}>
-            <button onClick={close} className={BTN_SM_SOLID}>Done</button>
-          </div>
-        </DialogContent>
-      </Dialog>
+          </FormCard>
+        </div>
+      </ItemDialogShell>
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o && !deleting) setDeleteTarget(null); }}>
         <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))]">
           <AlertDialogHeader>
@@ -549,13 +656,199 @@ function ManageCategoriesDialog({
   );
 }
 
+/* ── Product and supply add/edit dialogs ── */
+
+function ProductFormDialog({
+  open, editing, busy, onClose, onSave, onManageCategories,
+  name, onName, category, onCategory, categories,
+  cost, onCost, margin, onMargin, price, onPrice,
+  stock, onStock, safety, onSafety, photo,
+}: {
+  open: boolean; editing: boolean; busy: boolean;
+  onClose: () => void; onSave: () => void; onManageCategories: () => void;
+  name: string; onName: (v: string) => void;
+  category: string; onCategory: (v: string) => void; categories: Category[];
+  cost: string; onCost: (v: string) => void;
+  margin: string; onMargin: (v: string) => void;
+  price: string; onPrice: (v: string) => void;
+  stock: string; onStock: (v: string) => void;
+  safety: string; onSafety: (v: string) => void;
+  photo: { preview: string | null | undefined; fileName?: string; onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void };
+}) {
+  const costErr = cost !== "" && !(parseFloat(cost) >= 0) ? "Cost can't be negative." : undefined;
+  const priceErr = price !== "" && !(parseFloat(price) > 0) ? "Needs an amount above ₱0." : undefined;
+  const stockErr = stock !== "" && !isWholeNumber(stock) ? "Use a whole number, 0 or more." : undefined;
+  const safetyErr = safety !== "" && !isWholeNumber(safety) ? "Use a whole number, 0 or more." : undefined;
+  const canSave = !!name.trim() && !!category && parseFloat(price) > 0
+    && !costErr && (stock === "" || isWholeNumber(stock)) && isWholeNumber(safety);
+
+  return (
+    <ItemDialogShell
+      open={open}
+      busy={busy}
+      onClose={onClose}
+      title={editing ? "Edit product" : "Add product"}
+      description={editing ? "Change this product's details, price and stock." : "Enter the details, price and stock for a new product."}
+      footer={
+        <>
+          <button onClick={onClose} disabled={busy} className={BTN_SM_OUTLINE}>Cancel</button>
+          <button onClick={onSave} disabled={busy || !canSave} className={BTN_SM_SOLID}>
+            {busy
+              ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
+              : editing ? "Save changes" : "Add product"}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        <div className="grid gap-4 md:grid-cols-[210px_minmax(0,1fr)]">
+          <FormCard icon={ImageIcon} title="Photo">
+            <PhotoDrop
+              id="product-photo"
+              preview={photo.preview}
+              fileName={photo.fileName}
+              onSelect={photo.onSelect}
+              fallback={<Box className="h-8 w-8 text-[hsl(var(--primary))]" />}
+            />
+          </FormCard>
+          <FormCard icon={AlignLeft} title="Details">
+            <div className="grid gap-4">
+              <FormInput label="Product name" icon={Box} value={name} onChange={onName} autoComplete="off" />
+              <FormSelect
+                label="Category"
+                icon={Folder}
+                value={category}
+                onChange={(e) => onCategory(e.target.value)}
+                action={<button type="button" onClick={onManageCategories} className={LINK_ACTION}>Manage categories</button>}
+              >
+                <CategoryOptions categories={categories} value={category} />
+              </FormSelect>
+            </div>
+          </FormCard>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <FormCard
+            icon={Wallet}
+            title="Pricing"
+            note="Cost feeds profit in Reports. Price fills from cost and margin."
+          >
+            <div className="grid gap-4 sm:grid-cols-3">
+              <FormInput label="Cost (₱)" icon={Banknote} type="number" min="0" step="0.01" inputMode="decimal" value={cost} onChange={onCost} error={costErr} />
+              <FormInput label="Margin (%)" icon={Percent} type="number" min="0" max="99" inputMode="decimal" value={margin} onChange={onMargin} />
+              <FormInput label="Price (₱)" icon={Tag} type="number" min="0" step="0.01" inputMode="decimal" value={price} onChange={onPrice} error={priceErr} />
+            </div>
+          </FormCard>
+          <FormCard
+            icon={Box}
+            title="Stock"
+            note="Running low at the safety stock level."
+          >
+            <div className="grid gap-4">
+              <FormInput label="Stock quantity" icon={Layers} type="number" min="0" step="1" inputMode="numeric" value={stock} onChange={onStock} error={stockErr} />
+              <FormInput label="Safety stock level" icon={ShieldCheck} type="number" min="0" step="1" inputMode="numeric" value={safety} onChange={onSafety} error={safetyErr} />
+            </div>
+          </FormCard>
+        </div>
+      </div>
+    </ItemDialogShell>
+  );
+}
+
+function SupplyFormDialog({
+  open, editing, busy, onClose, onSave, onManageCategories,
+  name, onName, category, onCategory, categories,
+  stock, onStock, safety, onSafety, photo,
+}: {
+  open: boolean; editing: boolean; busy: boolean;
+  onClose: () => void; onSave: () => void; onManageCategories: () => void;
+  name: string; onName: (v: string) => void;
+  category: string; onCategory: (v: string) => void; categories: Category[];
+  stock: string; onStock: (v: string) => void;
+  safety: string; onSafety: (v: string) => void;
+  photo: { preview: string | null | undefined; fileName?: string; onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void };
+}) {
+  const stockErr = stock !== "" && !isWholeNumber(stock) ? "Use a whole number, 0 or more." : undefined;
+  const safetyErr = safety !== "" && !isWholeNumber(safety) ? "Use a whole number, 0 or more." : undefined;
+  const canSave = !!name.trim() && !!category && isWholeNumber(stock) && isWholeNumber(safety);
+
+  return (
+    <ItemDialogShell
+      open={open}
+      busy={busy}
+      onClose={onClose}
+      title={editing ? "Edit supply" : "Add supply"}
+      description={editing ? "Change this supply's name, category and units on hand." : "Enter the name, category and starting stock for a new supply."}
+      footer={
+        <>
+          <button onClick={onClose} disabled={busy} className={BTN_SM_OUTLINE}>Cancel</button>
+          <button onClick={onSave} disabled={busy || !canSave} className={BTN_SM_SOLID}>
+            {busy
+              ? <><Loader2 size={15} className="animate-spin" /> {editing ? "Saving…" : "Adding…"}</>
+              : editing ? "Save changes" : "Add supply"}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-4">
+        <div className="grid gap-4 md:grid-cols-[210px_minmax(0,1fr)]">
+          <FormCard icon={ImageIcon} title="Photo">
+            <PhotoDrop
+              id={editing ? "supply-photo-edit" : "supply-photo-new"}
+              preview={photo.preview}
+              fileName={photo.fileName}
+              onSelect={photo.onSelect}
+              contain
+              fallback={<Box className="h-8 w-8 text-[hsl(var(--primary))]" />}
+            />
+          </FormCard>
+          <FormCard icon={AlignLeft} title="Details">
+            <div className="grid gap-4">
+              <FormInput label="Supply name" icon={Box} value={name} onChange={onName} autoComplete="off" />
+              <FormSelect
+                label="Category"
+                icon={Folder}
+                value={category}
+                onChange={(e) => onCategory(e.target.value)}
+                action={<button type="button" onClick={onManageCategories} className={LINK_ACTION}>Manage categories</button>}
+              >
+                <CategoryOptions categories={categories} value={category} />
+              </FormSelect>
+            </div>
+          </FormCard>
+        </div>
+
+        <FormCard
+          icon={Box}
+          title="Stock"
+          note="Running low at the safety stock level."
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormInput
+              label={editing ? "Units on hand" : "Starting stock"}
+              icon={Layers}
+              type="number" min="0" step="1" inputMode="numeric"
+              value={stock} onChange={onStock} error={stockErr}
+            />
+            <FormInput
+              label="Safety stock level"
+              icon={ShieldCheck}
+              type="number" min="0" step="1" inputMode="numeric"
+              value={safety} onChange={onSafety} error={safetyErr}
+            />
+          </div>
+        </FormCard>
+      </div>
+    </ItemDialogShell>
+  );
+}
+
 /* ── Shared pieces ── */
 
-/* The segmented control, styled exactly like the Appointments status tabs:
-   a soft track, a navy pill under the chosen option, and a small count badge
-   (amber when it needs attention, faded at zero). Used for the
-   Pet Essentials / Supplies switch (no counts) and the status filters. */
-function Segmented<T extends string>({
+/* Underline tabs with a gold marker under the chosen one, like the Appointments
+   status tabs. A count follows each label (amber when it needs attention,
+   faded at zero). */
+function UnderlineTabs<T extends string>({
   options, value, onChange, label,
 }: {
   options: { key: T; label: string; count?: number; warn?: boolean }[];
@@ -564,58 +857,77 @@ function Segmented<T extends string>({
   label: string;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {options.map((o) => {
-        const active = value === o.key;
-        const attention = !active && !!o.warn && (o.count ?? 0) > 0;
-        return (
-          <button
-            key={o.key}
-            type="button"
-            onClick={() => onChange(o.key)}
-            aria-pressed={active}
-            className={`flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
-              active
-                ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-            }`}
-          >
-            {o.label}
-            {o.count !== undefined && (
-              <span className={`text-[13px] tabular-nums ${
+    <div className="border-b border-[hsl(var(--border))]">
+      <div
+        role="group"
+        aria-label={label}
+        className="flex gap-7 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {options.map((o) => {
+          const active = value === o.key;
+          const attention = !active && !!o.warn && (o.count ?? 0) > 0;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              onClick={() => onChange(o.key)}
+              aria-pressed={active}
+              className={`flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-0.5 text-[15px] transition ${FOCUS_RING} ${
                 active
-                  ? "font-medium opacity-80"
-                  : attention
+                  ? "border-[hsl(var(--accent))] font-bold text-[hsl(var(--primary))]"
+                  : "border-transparent font-medium text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+              }`}
+            >
+              {o.label}
+              {o.count !== undefined && (
+                <span className={`text-[12px] tabular-nums ${
+                  attention
                     ? "font-bold text-[hsl(40_70%_30%)]"
                     : o.count === 0
                       ? "font-medium opacity-40"
-                      : "font-medium opacity-60"
-              }`}>
-                {o.count}
-              </span>
-            )}
-          </button>
-        );
-      })}
+                      : "font-medium opacity-70"
+                }`}>
+                  {o.count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
-/* The tab bar, filters and table sit flush on one white page with hairline dividers, and
-   their text all starts at the same 24px (px-6) left edge. */
-/* One card that holds the status filter and the toolbar, like Appointments. */
-const FILTER_CARD = "-mx-5 space-y-3 border-b border-[hsl(var(--border))] bg-white px-6 py-3 sm:-mx-8 lg:-mx-10";
+/* The mint bar above each category, like the date bars on Appointments. */
+function GroupBar({ label, count, unit }: { label: string; count: number; unit: [string, string] }) {
+  return (
+    <div className="flex items-center gap-2.5 border-b border-[hsl(var(--border)/.7)] bg-[hsl(var(--secondary)/.45)] px-6 py-2.5 first:rounded-t-xl">
+      <span className="text-[14px] font-bold">{label}</span>
+      <span className="text-[13px] text-[hsl(var(--muted-foreground))]">
+        {count} {count === 1 ? unit[0] : unit[1]}
+      </span>
+    </div>
+  );
+}
 
-/* The table card. No overflow clipping, so a row's menu can open past the edge.
-   Padding (px-6), header size and row dividers match Appointments. */
-const TABLE_CARD = "-mx-5 rounded-none border-b border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10";
-const TABLE_HEAD = "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-white px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
-const TABLE_FOOT = "px-6 py-3.5 text-[13px] text-[hsl(var(--muted-foreground))]";
-const ROW_BASE = "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-6 py-3 transition lg:items-center lg:gap-4";
+/* Groups rows by category, in the same order as the Categories list. */
+function groupByCategory<T extends { category: string }>(items: T[], order: string[]): [string, T[]][] {
+  const map = new Map<string, T[]>();
+  items.forEach((i) => {
+    const k = i.category || "Uncategorised";
+    map.set(k, [...(map.get(k) ?? []), i]);
+  });
+  const rank = (k: string) => { const i = order.indexOf(k); return i === -1 ? order.length : i; };
+  return [...map.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+}
+
+/* The table is a rounded white card on the gradient page. The dark teal header,
+   the mint category bars and the footer carry their own rounding, so the card
+   doesn't clip and a row's menu can still open past its edge. */
+const TABLE_CARD = "mt-5 rounded-xl bg-white shadow-[0_1px_3px_rgb(5_31_66/.12),0_12px_32px_-20px_rgb(5_31_66/.25)]";
+const TABLE_HEAD = "hidden items-center gap-4 rounded-t-xl border-b-[3px] border-[hsl(var(--accent))] bg-[linear-gradient(100deg,hsl(var(--primary))_0%,hsl(203_61%_20%)_55%,hsl(var(--teal))_100%)] px-6 py-4 text-[12px] font-bold uppercase leading-none tracking-[.06em] text-white lg:grid [&>span]:whitespace-nowrap";
+const TABLE_FOOT = "rounded-b-xl px-6 py-3.5 text-[13px] text-[hsl(var(--muted-foreground))]";
+const ROW_BASE = "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-6 py-4 transition lg:items-center lg:gap-4";
 
 /* Item name: up to two lines, full name on hover, so similar products
    ("Pedigree Dentastix L…" vs "…S…") can always be told apart. */
@@ -633,43 +945,11 @@ function Thumb({ src, contain, fallback }: { src?: string | null; contain?: bool
   );
 }
 
-/* Photo box with a styled "Choose photo" button in place of the browser's file input. */
 /* A cropped photo as a File, so the upload functions that take a File work unchanged. */
 function croppedFile(blob: Blob, original: File | null): File {
   const ext = blob.type === "image/png" ? "png" : "jpg";
   const base = (original?.name || "photo").replace(/\.[^.]+$/, "");
   return new File([blob], `${base}.${ext}`, { type: blob.type });
-}
-
-function PhotoPicker({
-  id, preview, fileName, onSelect, size, contain, fallback,
-}: {
-  id: string; preview: string | null | undefined; fileName?: string;
-  onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  size: number; contain?: boolean; fallback: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div
-        style={{ width: size, height: size }}
-        className="flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--muted)/.6)]"
-      >
-        {preview
-          ? <img src={preview} alt="" className={contain ? "h-full w-full object-contain p-1" : "h-full w-full object-cover"} />
-          : fallback}
-      </div>
-      <input id={id} type="file" accept="image/*" onChange={onSelect} className="peer sr-only" />
-      <label
-        htmlFor={id}
-        className={`${BTN_SM_OUTLINE} shrink-0 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-[hsl(var(--accent))] peer-focus-visible:ring-offset-2`}
-      >
-        Choose photo
-      </label>
-      <p className="min-w-0 truncate text-[13px] text-[hsl(var(--muted-foreground))]">
-        {fileName || (preview ? "Choose a new photo to replace this one." : "Optional")}
-      </p>
-    </div>
-  );
 }
 
 function EmptyState({
@@ -700,29 +980,29 @@ function EmptyState({
   );
 }
 
-/* Pet Essentials: a small Low / Out tag beside the number, nothing for healthy stock. */
+/* Pet Essentials: a small outlined Low / Out tag beside the number, nothing for healthy stock. */
 function productStockTag(stock: number, safety: number) {
-  if (stock === 0) return { label: "Out", pill: "bg-[hsl(15_72%_90%)] text-[hsl(15_60%_38%)]" };
-  if (stock <= safety) return { label: "Low", pill: "bg-[hsl(40_55%_88%)] text-[hsl(40_55%_30%)]" };
+  if (stock === 0) return { label: "Out", pill: "border-[hsl(12_58%_36%)] bg-[hsl(12_70%_92%)] text-[hsl(12_58%_36%)]" };
+  if (stock <= safety) return { label: "Low", pill: "border-[hsl(40_70%_26%)] bg-[hsl(40_70%_90%)] text-[hsl(40_70%_26%)]" };
   return null;
 }
 
-/* Supplies: the same filled status pill as Completed and Paid on Appointments and Billing. */
+/* Supplies: the same outlined status pill as Confirmed and Completed on Appointments. */
 function supplyStockStatus(stock: number, safety: number) {
   if (stock === 0) {
-    return { label: "Out of stock", icon: X, pill: "bg-[hsl(12_70%_92%)] text-[hsl(12_58%_36%)]" };
+    return { label: "Out of stock", icon: X, pill: "border-[hsl(12_58%_36%)] bg-[hsl(12_70%_92%)] text-[hsl(12_58%_36%)]" };
   }
   if (stock <= safety) {
-    return { label: "Low stock", icon: Clock3, pill: "bg-[hsl(40_70%_88%)] text-[hsl(40_70%_26%)]" };
+    return { label: "Low stock", icon: Clock3, pill: "border-[hsl(40_70%_26%)] bg-[hsl(40_70%_88%)] text-[hsl(40_70%_26%)]" };
   }
-  return { label: "In stock", icon: Check, pill: "bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]" };
+  return { label: "In stock", icon: Check, pill: "border-[hsl(145_42%_24%)] bg-[hsl(145_40%_90%)] text-[hsl(145_42%_24%)]" };
 }
 
 /* Stock report for the whole screen: Pet Essentials and Supplies together,
    as a printable PDF and a styled Excel file. Reads the same cached queries
    as the two tabs, so it never shows different numbers from the screen.
    Renders ONE "Export" menu (Excel / PDF) like Appointments. It sits in the
-   tab bar at the top right and covers both tabs. */
+   toolbar at the right and covers both tabs. */
 function InventoryExport() {
   const fullName = useAdminStore((s) => [s.title, s.fullName].filter(Boolean).join(" "));
   const { data: products = [], isLoading: productsLoading, isError: productsError } =
@@ -1201,9 +1481,9 @@ export default function Inventory() {
 /* ══════════════════ Pet Essentials tab ══════════════════ */
 type EssentialsFilter = "all" | "listed" | "hidden" | "low" | "out";
 
-/* Product (category under the name), Price, Stock, Safety stock, Shown in app,
-   Actions. The name column takes the spare width and wraps to two lines. */
-const ESSENTIALS_COLS = "lg:grid-cols-[minmax(0,1fr)_72px_80px_88px_124px_164px]";
+/* Product, Price, Stock, Safety stock, Shown in app, Actions.
+   The name column takes the spare width and wraps to two lines. */
+const ESSENTIALS_COLS = "lg:grid-cols-[minmax(0,1fr)_96px_112px_104px_120px_180px]";
 
 function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
   const queryClient = useQueryClient();
@@ -1433,47 +1713,40 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
 
   return (
     <>
-      <div className={`${PAGE_WRAP} min-h-full bg-white pb-8`}>
+      <div className={`${PAGE_WRAP} pb-10`}>
 
-        {/* ── One filter card: status pills, then the toolbar (same as Appointments) ── */}
-        <div className={FILTER_CARD}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented<EssentialsFilter>
-            label="Show products"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { key: "all", label: "All", count: counts.all },
-              { key: "listed", label: "Shown in app", count: counts.listed },
-              { key: "hidden", label: "Hidden", count: counts.hidden },
-              { key: "low", label: "Running low", count: counts.low, warn: true },
-              { key: "out", label: "Out of stock", count: counts.out, warn: true },
-            ]}
-          />
-          <InventoryExport />
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchField placeholder="Search products by name" value={search} onChange={setSearch} className="min-w-[200px] flex-1 basis-[200px]" />
-            <SelectField
-              label="Category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="min-w-[180px] shrink-0"
-            >
-              <option value="all">All categories</option>
-              {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-            </SelectField>
-            <button
-              onClick={() => setShowManageCategories(true)}
-              className={`${BTN_SM_OUTLINE} shrink-0`}
-            >
-              <Settings2 size={16} aria-hidden="true" />
-              Categories
-            </button>
-            <button
-              onClick={openAdd}
-              className={`${BTN_SM_SOLID} shrink-0`}
-            >
+        {/* ── Status tabs, then one toolbar row (same as Appointments) ── */}
+        <UnderlineTabs<EssentialsFilter>
+          label="Show products"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { key: "all", label: "All", count: counts.all },
+            { key: "listed", label: "Shown in app", count: counts.listed },
+            { key: "hidden", label: "Hidden", count: counts.hidden },
+            { key: "low", label: "Running low", count: counts.low, warn: true },
+            { key: "out", label: "Out of stock", count: counts.out, warn: true },
+          ]}
+        />
+
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <SearchField placeholder="Search products by name" value={search} onChange={setSearch} className="min-w-[220px] flex-1 basis-[260px]" />
+          <SelectField
+            label="Category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="min-w-[180px] shrink-0"
+          >
+            <option value="all">All categories</option>
+            {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+          </SelectField>
+          <button onClick={() => setShowManageCategories(true)} className={`${BTN_SM_OUTLINE} shrink-0`}>
+            <Settings2 size={16} aria-hidden="true" />
+            Categories
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            <InventoryExport />
+            <button onClick={openAdd} className={BTN_SM_SOLID}>
               <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
               Add product
             </button>
@@ -1504,84 +1777,85 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
             />
           ) : (
             <>
-              {filtered.map((p) => {
-                const stockCount = p.stock ?? 0;
-                const safety = safetyOf(p);
-                const tag = productStockTag(stockCount, safety);
-                const isOutOfStock = stockCount === 0;
-                return (
-                  <div
-                    key={p.id}
-                    id={`inventory-row-${p.id}`}
-                    className={`${ROW_BASE} ${ESSENTIALS_COLS} ${
-                      highlightId === p.id ? "bg-[hsl(var(--accent)/.18)]" : "hover:bg-[hsl(var(--muted)/.35)]"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <Thumb src={p.image_url} fallback={<Package className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
-                      <div className="min-w-0">
-                        <span title={p.name} className={NAME_CLASS}>{p.name}</span>
-                        <span className="block truncate text-[13px] text-[hsl(var(--muted-foreground))]" title={p.category}>{p.category}</span>
+              {groupByCategory(filtered, categories.map((c) => c.name)).map(([cat, rows]) => (
+                <Fragment key={cat}>
+                  <GroupBar label={cat} count={rows.length} unit={["product", "products"]} />
+                  {rows.map((p) => {
+                    const stockCount = p.stock ?? 0;
+                    const safety = safetyOf(p);
+                    const tag = productStockTag(stockCount, safety);
+                    const isOutOfStock = stockCount === 0;
+                    return (
+                      <div
+                        key={p.id}
+                        id={`inventory-row-${p.id}`}
+                        className={`${ROW_BASE} ${ESSENTIALS_COLS} ${
+                          highlightId === p.id ? "bg-[hsl(var(--accent)/.18)]" : "hover:bg-[hsl(var(--muted)/.35)]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3.5">
+                          <Thumb src={p.image_url} fallback={<Package className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
+                          <div className="min-w-0">
+                            <span title={p.name} className={NAME_CLASS}>{p.name}</span>
+                          </div>
+                        </div>
+                        <p className="text-[15px] font-semibold tabular-nums lg:text-right">
+                          <span className={STACK_LABEL}>Price</span>{peso(p.price)}
+                        </p>
+                        <p className="text-[15px] font-medium tabular-nums lg:text-right">
+                          <span className={STACK_LABEL}>Stock</span>
+                          {tag && (
+                            <span className={`mr-2 inline-block rounded-full border px-2.5 py-0.5 align-[1px] text-xs font-bold ${tag.pill}`}>
+                              {tag.label}
+                            </span>
+                          )}
+                          {stockCount}
+                        </p>
+                        <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
+                          <span className={STACK_LABEL}>Safety stock</span>{safety}
+                        </p>
+                        <div className="lg:pl-4">
+                          <button
+                            onClick={() => handleToggleAvailability(p)}
+                            disabled={isOutOfStock && !p.is_available}
+                            role="switch"
+                            aria-checked={p.is_available}
+                            aria-label={`${p.name} is ${p.is_available ? "shown" : "hidden"} in the app`}
+                            title={isOutOfStock && !p.is_available ? "Out of stock — restock to list this" : p.is_available ? "Click to hide from the app" : "Click to show in the app"}
+                            className={`${PILL} transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING} ${
+                              p.is_available
+                                ? "border-[hsl(145_42%_24%)] bg-[hsl(145_40%_92%)] text-[hsl(145_42%_24%)]"
+                                : "border-[hsl(var(--input))] bg-transparent text-[hsl(var(--muted-foreground))]"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-1.5 w-1.5 rounded-full ${p.is_available ? "bg-[hsl(145_42%_35%)]" : "bg-[hsl(var(--muted-foreground)/.6)]"}`}
+                            />
+                            {p.is_available ? "Shown" : "Hidden"}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-start gap-2 lg:justify-end">
+                          <button
+                            onClick={() => { setSaleProduct(p); setSaleQuantity("1"); setShowRecordSale(true); }}
+                            disabled={isOutOfStock}
+                            className={ROW_BTN}
+                          >
+                            Record sale
+                          </button>
+                          <RowMenu
+                            label={`Manage ${p.name}`}
+                            items={[
+                              { text: "Edit product", onClick: () => openEdit(p) },
+                              { text: "Delete product", danger: true, onClick: () => setDeleteProductId(p.id) },
+                            ]}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    <p className="text-[15px] font-semibold tabular-nums lg:text-right">
-                      <span className={STACK_LABEL}>Price</span>{peso(p.price)}
-                    </p>
-                    <p className="text-[15px] font-medium tabular-nums lg:text-right">
-                      <span className={STACK_LABEL}>Stock</span>
-                      {tag && (
-                        <span className={`mr-2 inline-block rounded-md px-2 py-0.5 align-[1px] text-xs font-bold ${tag.pill}`}>
-                          {tag.label}
-                        </span>
-                      )}
-                      {stockCount}
-                    </p>
-                    <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
-                      <span className={STACK_LABEL}>Safety stock</span>{safety}
-                    </p>
-                    <div className="lg:pl-4">
-                      <button
-                        onClick={() => handleToggleAvailability(p)}
-                        disabled={isOutOfStock && !p.is_available}
-                        role="switch"
-                        aria-checked={p.is_available}
-                        aria-label={`${p.name} is ${p.is_available ? "shown" : "hidden"} in the app`}
-                        title={isOutOfStock && !p.is_available ? "Out of stock — restock to list this" : undefined}
-                        className={`inline-flex items-center gap-2.5 rounded-full disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
-                      >
-                        <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                          p.is_available ? "bg-[hsl(145_42%_35%)]" : "bg-[hsl(var(--muted-foreground)/.55)]"
-                        }`}>
-                          <span className={`inline-block h-[18px] w-[18px] rounded-full bg-white transition-transform ${
-                            p.is_available ? "translate-x-[23px]" : "translate-x-[3px]"
-                          }`} />
-                        </span>
-                        <span className={`text-[14px] ${
-                          p.is_available ? "font-bold text-[hsl(145_42%_27%)]" : "font-medium text-[hsl(var(--muted-foreground))]"
-                        }`}>
-                          {p.is_available ? "Shown" : "Hidden"}
-                        </span>
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-start gap-2 lg:justify-end">
-                      <button
-                        onClick={() => { setSaleProduct(p); setSaleQuantity("1"); setShowRecordSale(true); }}
-                        disabled={isOutOfStock}
-                        className={ROW_BTN}
-                      >
-                        Record sale
-                      </button>
-                      <RowMenu
-                        label={`Manage ${p.name}`}
-                        items={[
-                          { text: "Edit product", onClick: () => openEdit(p) },
-                          { text: "Delete product", danger: true, onClick: () => setDeleteProductId(p.id) },
-                        ]}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </Fragment>
+              ))}
               <div className={TABLE_FOOT}>
                 Showing <span className="font-bold text-[hsl(var(--foreground))]">{filtered.length}</span> of {products.length}
               </div>
@@ -1591,80 +1865,24 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
       </div>
 
       {/* Add / Edit product */}
-      <Dialog open={showAdd} onOpenChange={(open) => { if (!open && !loading) closeDialog(); }}>
-        <DialogContent className={`${DLG} max-w-[640px]`}>
-          <DialogHead
-            title={editProduct ? "Edit product" : "Add product"}
-            description={editProduct ? "Change this product's details, price and stock." : "Enter the details, price and stock for a new product."}
-            onClose={closeDialog}
-            disabled={loading}
-          />
-          <div className={DLG_BODY}>
-            <FormGroup title="Details">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput label="Product name" value={name} onChange={setName} autoComplete="off" />
-                <LabeledSelect
-                  label="Category"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
-                >
-                  <option value="">Select a category</option>
-                  {category && !categories.some((c) => c.name === category) && <option value={category}>{category}</option>}
-                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-                </LabeledSelect>
-              </div>
-            </FormGroup>
-            <FormGroup title="Pricing" note="Cost is used for profit in Reports. Selling price fills in from cost and margin, and you can still edit it.">
-              <div className="grid gap-3 sm:grid-cols-3">
-                <LabeledInput
-                  label="Cost per unit (₱)" type="number" min="0" step="0.01" value={costPrice}
-                  onChange={(v) => { setCostPrice(v); applyMargin(v, targetMargin); }}
-                  error={!costOk ? "Cost can't be negative." : undefined}
-                />
-                <LabeledInput
-                  label="Target margin (%)" type="number" min="0" max="99" value={targetMargin}
-                  onChange={(v) => { setTargetMargin(v); applyMargin(costPrice, v); }}
-                />
-                <LabeledInput
-                  label="Selling price (₱)" type="number" min="0" step="0.01" value={price} onChange={setPrice}
-                  error={price !== "" && !priceOk ? "Needs an amount above ₱0." : undefined}
-                />
-              </div>
-            </FormGroup>
-            <FormGroup title="Stock" note="Shows as Running low when stock reaches the safety stock level.">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput
-                  label="Stock quantity" type="number" min="0" step="1" inputMode="numeric" value={stock} onChange={setStock}
-                  error={!stockOk ? "Use a whole number, 0 or more." : undefined}
-                />
-                <LabeledInput
-                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={safetyStock} onChange={setSafetyStock}
-                  error={!safetyOk ? "Use a whole number, 0 or more." : undefined}
-                />
-              </div>
-            </FormGroup>
-            <FormGroup title="Photo">
-              <PhotoPicker
-                id="product-photo"
-                preview={imagePreview}
-                fileName={imageFile?.name}
-                onSelect={handleImageSelect}
-                size={56}
-                fallback={<Package className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
-              />
-            </FormGroup>
-          </div>
-          <div className={DLG_FOOT}>
-            <button onClick={closeDialog} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
-            <button onClick={handleSave} disabled={loading || !canSave} className={BTN_SM_SOLID}>
-              {loading
-                ? <><Loader2 size={15} className="animate-spin" /> Saving…</>
-                : editProduct ? "Save changes" : "Add product"}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ProductFormDialog
+        open={showAdd}
+        editing={!!editProduct}
+        busy={loading}
+        onClose={closeDialog}
+        onSave={handleSave}
+        onManageCategories={() => setShowManageCategories(true)}
+        name={name} onName={setName}
+        category={category} onCategory={setCategory} categories={categories}
+        cost={costPrice}
+        onCost={(v) => { setCostPrice(v); applyMargin(v, targetMargin); }}
+        margin={targetMargin}
+        onMargin={(v) => { setTargetMargin(v); applyMargin(costPrice, v); }}
+        price={price} onPrice={setPrice}
+        stock={stock} onStock={setStock}
+        safety={safetyStock} onSafety={setSafetyStock}
+        photo={{ preview: imagePreview, fileName: imageFile?.name, onSelect: handleImageSelect }}
+      />
 
       {/* Record a sale */}
       <Dialog open={showRecordSale} onOpenChange={(open) => { if (!open && !recordingSale) setShowRecordSale(false); }}>
@@ -1762,9 +1980,9 @@ function PetEssentialsTab({ focus }: { focus: FocusRequest }) {
 /* ══════════════════ Supplies tab ══════════════════ */
 type SuppliesFilter = "all" | "ok" | "low" | "out";
 
-/* Supply (category under the name), Units on hand, Safety stock, Status, Actions.
+/* Supply, Units on hand, Safety stock, Status, Actions.
    The name column takes the spare width and wraps to two lines. */
-const SUPPLIES_COLS = "lg:grid-cols-[minmax(0,1fr)_170px_96px_150px_48px]";
+const SUPPLIES_COLS = "lg:grid-cols-[minmax(0,1fr)_170px_104px_150px_64px]";
 
 function SuppliesTab({ focus }: { focus: FocusRequest }) {
   const queryClient = useQueryClient();
@@ -2018,46 +2236,39 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
 
   return (
     <>
-      <div className={`${PAGE_WRAP} min-h-full bg-white pb-8`}>
+      <div className={`${PAGE_WRAP} pb-10`}>
 
-        {/* ── One filter card: status pills, then the toolbar (same as Appointments) ── */}
-        <div className={FILTER_CARD}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-          <Segmented<SuppliesFilter>
-            label="Show supplies"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { key: "all", label: "All", count: counts.all },
-              { key: "ok", label: "In stock", count: counts.ok },
-              { key: "low", label: "Running low", count: counts.low, warn: true },
-              { key: "out", label: "Out of stock", count: counts.out, warn: true },
-            ]}
-          />
-          <InventoryExport />
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchField placeholder="Search supplies by name" value={search} onChange={setSearch} className="min-w-[200px] flex-1 basis-[200px]" />
-            <SelectField
-              label="Category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="min-w-[180px] shrink-0"
-            >
-              <option value="all">All categories</option>
-              {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-            </SelectField>
-            <button
-              onClick={() => setShowManageCategories(true)}
-              className={`${BTN_SM_OUTLINE} shrink-0`}
-            >
-              <Settings2 size={16} aria-hidden="true" />
-              Categories
-            </button>
-            <button
-              onClick={() => setShowAdd(true)}
-              className={`${BTN_SM_SOLID} shrink-0`}
-            >
+        {/* ── Status tabs, then one toolbar row (same as Appointments) ── */}
+        <UnderlineTabs<SuppliesFilter>
+          label="Show supplies"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { key: "all", label: "All", count: counts.all },
+            { key: "ok", label: "In stock", count: counts.ok },
+            { key: "low", label: "Running low", count: counts.low, warn: true },
+            { key: "out", label: "Out of stock", count: counts.out, warn: true },
+          ]}
+        />
+
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <SearchField placeholder="Search supplies by name" value={search} onChange={setSearch} className="min-w-[220px] flex-1 basis-[260px]" />
+          <SelectField
+            label="Category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="min-w-[180px] shrink-0"
+          >
+            <option value="all">All categories</option>
+            {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+          </SelectField>
+          <button onClick={() => setShowManageCategories(true)} className={`${BTN_SM_OUTLINE} shrink-0`}>
+            <Settings2 size={16} aria-hidden="true" />
+            Categories
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            <InventoryExport />
+            <button onClick={() => setShowAdd(true)} className={BTN_SM_SOLID}>
               <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
               Add supply
             </button>
@@ -2087,68 +2298,72 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
             />
           ) : (
             <>
-              {filtered.map((item) => {
-                const img = getProductImage(item.image_key);
-                const stock = displayStock(item);
-                const safety = safetyOf(item);
-                const status = supplyStockStatus(stock, safety);
-                const StatusIcon = status.icon;
-                const isSyncing = pending[item.id] !== undefined;
-                return (
-                  <div
-                    key={item.id}
-                    id={`inventory-row-${item.id}`}
-                    className={`${ROW_BASE} ${SUPPLIES_COLS} ${
-                      highlightId === item.id ? "bg-[hsl(var(--accent)/.18)]" : "hover:bg-[hsl(var(--muted)/.35)]"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <Thumb src={img} contain fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
-                      <div className="min-w-0">
-                        <span title={item.name} className={NAME_CLASS}>{item.name}</span>
-                        <span className="block truncate text-[13px] text-[hsl(var(--muted-foreground))]" title={item.category}>{item.category}</span>
+              {groupByCategory(filtered, categories.map((c) => c.name)).map(([cat, rows]) => (
+                <Fragment key={cat}>
+                  <GroupBar label={cat} count={rows.length} unit={["supply", "supplies"]} />
+                  {rows.map((item) => {
+                    const img = getProductImage(item.image_key);
+                    const stock = displayStock(item);
+                    const safety = safetyOf(item);
+                    const status = supplyStockStatus(stock, safety);
+                    const StatusIcon = status.icon;
+                    const isSyncing = pending[item.id] !== undefined;
+                    return (
+                      <div
+                        key={item.id}
+                        id={`inventory-row-${item.id}`}
+                        className={`${ROW_BASE} ${SUPPLIES_COLS} ${
+                          highlightId === item.id ? "bg-[hsl(var(--accent)/.18)]" : "hover:bg-[hsl(var(--muted)/.35)]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3.5">
+                          <Thumb src={img} contain fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />} />
+                          <div className="min-w-0">
+                            <span title={item.name} className={NAME_CLASS}>{item.name}</span>
+                          </div>
+                        </div>
+                        <div className="inline-flex items-center gap-2" role="group" aria-label={`Units of ${item.name}`}>
+                          <button
+                            onClick={() => adjustStock(item, -1)}
+                            disabled={stock === 0}
+                            aria-label={`Reduce ${item.name} by one`}
+                            className={`flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[hsl(var(--card))] ${FOCUS_RING}`}
+                          >
+                            <Minus size={16} aria-hidden="true" />
+                          </button>
+                          <span className="w-10 text-center text-[15px] font-semibold tabular-nums">{stock}</span>
+                          <button
+                            onClick={() => adjustStock(item, 1)}
+                            aria-label={`Add one to ${item.name}`}
+                            className={`flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
+                          >
+                            <Plus size={16} aria-hidden="true" />
+                          </button>
+                          {isSyncing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[hsl(var(--muted-foreground))]" />}
+                        </div>
+                        <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
+                          <span className={STACK_LABEL}>Safety stock</span>{safety}
+                        </p>
+                        <div className="lg:pl-4">
+                          <span className={`${PILL} ${status.pill}`}>
+                            <StatusIcon size={14} strokeWidth={2.6} aria-hidden="true" />
+                            {status.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-start lg:justify-end">
+                          <RowMenu
+                            label={`Manage ${item.name}`}
+                            items={[
+                              { text: "Edit supply", onClick: () => openEdit(item) },
+                              { text: "Delete supply", danger: true, onClick: () => setDeleteId(item.id) },
+                            ]}
+                          />
+                        </div>
                       </div>
-                    </div>
-                    <div className="inline-flex items-center gap-2" role="group" aria-label={`Units of ${item.name}`}>
-                      <button
-                        onClick={() => adjustStock(item, -1)}
-                        disabled={stock === 0}
-                        aria-label={`Reduce ${item.name} by one`}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[hsl(var(--card))] ${FOCUS_RING}`}
-                      >
-                        <Minus size={16} aria-hidden="true" />
-                      </button>
-                      <span className="w-10 text-center text-[15px] font-semibold tabular-nums">{stock}</span>
-                      <button
-                        onClick={() => adjustStock(item, 1)}
-                        aria-label={`Add one to ${item.name}`}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-[hsl(var(--primary))] bg-[hsl(var(--card))] text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] ${FOCUS_RING}`}
-                      >
-                        <Plus size={16} aria-hidden="true" />
-                      </button>
-                      {isSyncing && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[hsl(var(--muted-foreground))]" />}
-                    </div>
-                    <p className="text-[15px] tabular-nums text-[hsl(var(--muted-foreground))] lg:text-right">
-                      <span className={STACK_LABEL}>Safety stock</span>{safety}
-                    </p>
-                    <div className="lg:pl-4">
-                      <span className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold ${status.pill}`}>
-                        <StatusIcon size={14} strokeWidth={2.6} aria-hidden="true" />
-                        {status.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-start lg:justify-end">
-                      <RowMenu
-                        label={`Manage ${item.name}`}
-                        items={[
-                          { text: "Edit supply", onClick: () => openEdit(item) },
-                          { text: "Delete supply", danger: true, onClick: () => setDeleteId(item.id) },
-                        ]}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </Fragment>
+              ))}
               <div className={TABLE_FOOT}>
                 Showing <span className="font-bold text-[hsl(var(--foreground))]">{filtered.length}</span> of {inventory.length} · {totalUnits.toLocaleString()} units in total
               </div>
@@ -2158,119 +2373,34 @@ function SuppliesTab({ focus }: { focus: FocusRequest }) {
       </div>
 
       {/* Add supply */}
-      <Dialog open={showAdd} onOpenChange={(open) => { if (!open && !loading) { setShowAdd(false); resetAddForm(); } }}>
-        <DialogContent className={`${DLG} max-w-[640px]`}>
-          <DialogHead
-            title="Add supply"
-            description="Enter the name, category and starting stock for a new supply."
-            onClose={() => { setShowAdd(false); resetAddForm(); }}
-            disabled={loading}
-          />
-          <div className={DLG_BODY}>
-            <FormGroup title="Details">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput label="Supply name" value={newName} onChange={setNewName} autoComplete="off" />
-                <LabeledSelect
-                  label="Category"
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value)}
-                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
-                >
-                  <option value="">Select a category</option>
-                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-                </LabeledSelect>
-              </div>
-            </FormGroup>
-            <FormGroup title="Stock" note="Shows as Running low when units reach the safety stock level.">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput
-                  label="Starting stock" type="number" min="0" step="1" inputMode="numeric" value={newStock} onChange={setNewStock}
-                  error={newStock !== "" && !newStockOk ? "Use a whole number, 0 or more." : undefined}
-                />
-                <LabeledInput
-                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={newSafety} onChange={setNewSafety}
-                  error={!newSafetyOk ? "Use a whole number, 0 or more." : undefined}
-                />
-              </div>
-            </FormGroup>
-            <FormGroup title="Photo">
-              <PhotoPicker
-                id="supply-photo-new"
-                preview={newImagePreview}
-                fileName={newImageFile?.name}
-                onSelect={(e) => handleImageSelect(e, "new")}
-                size={56}
-                contain
-                fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
-              />
-            </FormGroup>
-          </div>
-          <div className={DLG_FOOT}>
-            <button onClick={() => { setShowAdd(false); resetAddForm(); }} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
-            <button onClick={handleAdd} disabled={loading || !canAdd} className={BTN_SM_SOLID}>
-              {loading ? <><Loader2 size={15} className="animate-spin" /> Adding…</> : "Add supply"}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SupplyFormDialog
+        open={showAdd}
+        editing={false}
+        busy={loading}
+        onClose={() => { setShowAdd(false); resetAddForm(); }}
+        onSave={handleAdd}
+        onManageCategories={() => setShowManageCategories(true)}
+        name={newName} onName={setNewName}
+        category={newCategory} onCategory={setNewCategory} categories={categories}
+        stock={newStock} onStock={setNewStock}
+        safety={newSafety} onSafety={setNewSafety}
+        photo={{ preview: newImagePreview, fileName: newImageFile?.name, onSelect: (e) => handleImageSelect(e, "new") }}
+      />
 
       {/* Edit supply: same form as Add */}
-      <Dialog open={!!editItem} onOpenChange={(open) => { if (!open && !loading) setEditItem(null); }}>
-        <DialogContent className={`${DLG} max-w-[640px]`}>
-          <DialogHead
-            title="Edit supply"
-            description="Change this supply's name, category and units on hand."
-            onClose={() => setEditItem(null)}
-            disabled={loading}
-          />
-          <div className={DLG_BODY}>
-            <FormGroup title="Details">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput label="Supply name" value={editName} onChange={setEditName} autoComplete="off" />
-                <LabeledSelect
-                  label="Category"
-                  value={editCategory}
-                  onChange={(e) => setEditCategory(e.target.value)}
-                  action={<button type="button" onClick={() => setShowManageCategories(true)} className={LINK_ACTION}>Manage categories</button>}
-                >
-                  <option value="">Select a category</option>
-                  {editCategory && !categories.some((c) => c.name === editCategory) && <option value={editCategory}>{editCategory}</option>}
-                  {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-                </LabeledSelect>
-              </div>
-            </FormGroup>
-            <FormGroup title="Stock" note="Shows as Running low when units reach the safety stock level.">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <LabeledInput
-                  label="Units on hand" type="number" min="0" step="1" inputMode="numeric" value={editStock} onChange={setEditStock}
-                  error={editStock !== "" && !editStockOk ? "Use a whole number, 0 or more." : undefined}
-                />
-                <LabeledInput
-                  label="Safety stock level" type="number" min="0" step="1" inputMode="numeric" value={editSafety} onChange={setEditSafety}
-                  error={!editSafetyOk ? "Use a whole number, 0 or more." : undefined}
-                />
-              </div>
-            </FormGroup>
-            <FormGroup title="Photo">
-              <PhotoPicker
-                id="supply-photo-edit"
-                preview={editPreview}
-                fileName={editImageFile?.name}
-                onSelect={(e) => handleImageSelect(e, "edit")}
-                size={56}
-                contain
-                fallback={<Box className="h-5 w-5 text-[hsl(var(--muted-foreground))]" />}
-              />
-            </FormGroup>
-          </div>
-          <div className={DLG_FOOT}>
-            <button onClick={() => setEditItem(null)} disabled={loading} className={BTN_SM_OUTLINE}>Cancel</button>
-            <button onClick={handleEdit} disabled={loading || !canEdit} className={BTN_SM_SOLID}>
-              {loading ? <><Loader2 size={15} className="animate-spin" /> Saving…</> : "Save changes"}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SupplyFormDialog
+        open={!!editItem}
+        editing
+        busy={loading}
+        onClose={() => setEditItem(null)}
+        onSave={handleEdit}
+        onManageCategories={() => setShowManageCategories(true)}
+        name={editName} onName={setEditName}
+        category={editCategory} onCategory={setEditCategory} categories={categories}
+        stock={editStock} onStock={setEditStock}
+        safety={editSafety} onSafety={setEditSafety}
+        photo={{ preview: editPreview, fileName: editImageFile?.name, onSelect: (e) => handleImageSelect(e, "edit") }}
+      />
 
       <AlertDialog open={!!deleteId} onOpenChange={(open) => { if (!open && !deletingSupply) setDeleteId(null); }}>
         <AlertDialogContent className="rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))]">

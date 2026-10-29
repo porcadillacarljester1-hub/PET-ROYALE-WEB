@@ -1,35 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import {
-  fetchAppointmentsInRange, fetchStaffDirectory, staffDisplayName, type Appointment,
-} from "@/api/appointments";
+import { fetchStaffDirectory, staffDisplayName, type Appointment } from "@/api/appointments";
 import { fetchProducts } from "@/api/products";
 import { fetchInventory } from "@/api/inventory";
 import { Link } from "react-router-dom";
 import {
-  CalendarDays, CalendarCheck, Check, Clock3, X,
-  ChevronRight, AlertTriangle, PawPrint, CreditCard, Package, Plus, Search,
+  CalendarCheck, Check, Clock3, X,
+  ChevronRight, AlertTriangle, PawPrint, CreditCard, Package, Users,
   type LucideIcon,
 } from "lucide-react";
 
-/* Layout and look follow the dashboard design: soft filled status chips, 40px
-   round avatars, a segmented filter with search, and cards with small radii.
-   Logic, queries and routes are unchanged. */
+/* Overview layout: four separate stat cards, two charts, and the list of
+   confirmed visits that are ready to be billed and completed. Queries and
+   routes that already existed are unchanged. */
 
-const peso = (n: number) =>
-  `₱${Number(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pesoShort = (n: number) => `₱${Math.round(Number(n)).toLocaleString("en-PH")}`;
 
 /* Capitalizes the first letter of each word without touching the rest ("dos" -> "Dos"). */
 const titleCase = (s?: string | null) => (s || "").replace(/(^|\s)\S/g, (c) => c.toUpperCase());
-
-function fmtPhone(phone?: string | null) {
-  if (!phone) return "—";
-  const match = phone.match(/^\+63(\d{3})(\d{3})(\d{4})$/);
-  return match ? `+63 ${match[1]} ${match[2]} ${match[3]}` : phone;
-}
 
 function serviceLines(service?: string | null) {
   const label = (service || "").replace(/\s+/g, " ").trim();
@@ -43,23 +33,20 @@ function serviceLines(service?: string | null) {
   return lineBreaks[label.toLowerCase()] ?? [label];
 }
 
-/* Both widgets are a glance view, not the full table. */
 const WIDGET_PAGE_SIZE = 5;
 
-/* Statuses that count as "happening today". Cancelled and null statuses are
-   left out, so the schedule list and its tabs always agree. */
+/* Statuses that count as a real appointment. Cancelled and null statuses are left out. */
 const COUNTS_TODAY: string[] = ["incoming", "confirmed", "completed"];
 
 /* How often the dashboard re-reads the database, so a screen left open all
    day stays current and rolls over to the next day after midnight. */
 const REFRESH_MS = 60_000;
 
+const CHART_DAYS = 14;
+
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-/* Same fields as the Appointments table, with its Source and Action fields
-   left out because dashboard rows link to the appointment list. */
-const ROW_COLS = "lg:grid-cols-[minmax(108px,.8fr)_minmax(150px,1.1fr)_minmax(150px,1fr)_minmax(150px,1.1fr)_minmax(130px,1fr)_minmax(150px,1fr)]";
-const ROW_COLS_RECENT = "lg:grid-cols-[minmax(118px,.85fr)_minmax(150px,1.1fr)_minmax(145px,1fr)_minmax(140px,1fr)_minmax(125px,.9fr)_minmax(92px,.65fr)_minmax(140px,1fr)]";
+const ROW_COLS = "lg:grid-cols-[minmax(108px,.8fr)_minmax(150px,1.1fr)_minmax(150px,1fr)_minmax(150px,1.1fr)_minmax(130px,1fr)_minmax(130px,.9fr)_minmax(130px,.8fr)]";
 
 function toLocalISO(d: Date) {
   const y = d.getFullYear();
@@ -74,7 +61,6 @@ function safeDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptio
   const d = new Date(clean + "T00:00:00");
   return Number.isNaN(d.getTime()) ? "No date" : d.toLocaleDateString("en-US", opts);
 }
-const SHORT_DATE: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
 /* Times are stored as text, so "10:30 AM" sorts before "9:00 AM" on a
    plain string compare. Parse before sorting. */
@@ -100,15 +86,6 @@ function fmtSlot(t?: string | null) {
   const h = Math.floor(mins / 60);
   const m = String(mins % 60).padStart(2, "0");
   return `${h % 12 === 0 ? 12 : h % 12}:${m} ${h >= 12 ? "PM" : "AM"}`;
-}
-
-function slotPassed(date: string, time: string) {
-  const now = new Date();
-  const today = toLocalISO(now);
-  const clean = date.length > 10 ? date.slice(0, 10) : date;
-  if (clean < today) return true;
-  if (clean > today) return false;
-  return timeToMinutes(time) <= now.getHours() * 60 + now.getMinutes();
 }
 
 function assignedStaffLabel(apt: Appointment, staffMap: Record<string, string>) {
@@ -147,9 +124,7 @@ function Pill({ label }: { label: string }) {
   );
 }
 
-/* Status pill with "Confirmed by <staff>" or "Added by <staff>" under it,
-   so it is clear what the name means. A long name wraps onto a second line
-   instead of being cut off with "…". */
+/* Status pill with "Confirmed by <staff>" or "Added by <staff>" under it. */
 function StatusCell({
   status, attribution,
 }: { status: string; attribution?: { label: string; name: string } | null }) {
@@ -166,8 +141,7 @@ function StatusCell({
   );
 }
 
-/* Round avatar in the navy ring: the pet's photo, or its initials when it
-   has none. Name and species beside it. */
+/* Round avatar in the navy ring: the pet's photo, or its initials when it has none. */
 function PatientCell({
   name, species, age, gender, photo,
 }: {
@@ -198,30 +172,23 @@ function PatientCell({
   );
 }
 
-function DateTimeCell({
-  time, date, flag,
-}: { time?: string | null; date?: string | null; flag?: { label: string; cls: string } | null }) {
+function DateTimeCell({ time, date }: { time?: string | null; date?: string | null }) {
   return (
     <div>
       <p className="text-[11px] font-semibold text-[hsl(var(--muted-foreground))]">{safeDate(date, { month: "short", day: "numeric" })}</p>
       <p className="text-[14px] font-extrabold tabular-nums">{time ? fmtSlot(time) : "—"}</p>
-      {flag && (
-        <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[13px] font-bold ${flag.cls}`}>
-          {flag.label}
-        </span>
-      )}
     </div>
   );
 }
 
+/* Navy and gold header row, the same gradient as the Appointments table. */
 const TABLE_HEAD =
-  "hidden gap-4 border-b border-[hsl(var(--border)/.8)] bg-[hsl(var(--muted)/.55)] px-6 py-[11px] text-[12px] font-bold text-[hsl(var(--muted-foreground))] lg:grid";
+  "hidden gap-4 border-b-[3px] border-[#D9A62B] [background-image:radial-gradient(ellipse_at_100%_100%,rgba(229,184,59,.3),transparent_50%),linear-gradient(135deg,#1E3F7F_0%,#0F2A5C_55%,#0A2149_100%)] px-6 py-3 text-[11px] font-bold uppercase tracking-[.08em] text-white lg:grid";
 
 const ROW_BASE =
   "grid gap-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 transition last:border-0 hover:bg-[hsl(var(--muted)/.45)] lg:items-center lg:gap-4 lg:px-6";
 
-const PANEL =
-  "-mx-5 overflow-hidden rounded-none border border-[hsl(var(--border))] bg-white sm:-mx-8 lg:-mx-10";
+const PANEL = "overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-white";
 
 function Pager({
   page, totalPages, onChange,
@@ -239,9 +206,7 @@ function Pager({
   );
 }
 
-/* ── Skeletons ──
-   Grey placeholders in the same shapes and sizes as the real content, shown
-   while the dashboard data loads, so the page doesn't jump when it arrives. */
+/* ── Skeletons: grey placeholders in the same shapes as the real content ── */
 function Bar({ className = "" }: { className?: string }) {
   return (
     <div
@@ -251,29 +216,21 @@ function Bar({ className = "" }: { className?: string }) {
   );
 }
 
-/* Rows shaped like the schedule and recent-visits tables. `heads` are the
-   real column titles, so the columns line up with the finished table.
-   `recent` adds the Billing column. */
-function TableSkeleton({
-  cols, heads, rows = WIDGET_PAGE_SIZE, recent = false,
-}: { cols: string; heads: string[]; rows?: number; recent?: boolean }) {
+function TableSkeleton({ heads, rows = 3 }: { heads: string[]; rows?: number }) {
   const widths = ["w-3/4", "w-2/3", "w-4/5", "w-1/2", "w-3/5"];
   return (
     <div role="status" aria-live="polite" aria-busy="true">
       <span className="sr-only">Loading</span>
-      <div aria-hidden="true" className={`${TABLE_HEAD} ${cols}`}>
+      <div aria-hidden="true" className={`${TABLE_HEAD} ${ROW_COLS}`}>
         {heads.map((h) => <span key={h}>{h}</span>)}
       </div>
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
           aria-hidden="true"
-          className={`grid gap-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 last:border-0 lg:items-center lg:gap-4 lg:px-6 ${cols}`}
+          className={`grid gap-3 border-b border-[hsl(var(--border)/.7)] px-5 py-3.5 last:border-0 lg:items-center lg:gap-4 lg:px-6 ${ROW_COLS}`}
         >
-          <div className="space-y-1.5">
-            <Bar className="h-4 w-16" />
-            {recent && <Bar className="h-3 w-20" />}
-          </div>
+          <div className="space-y-1.5"><Bar className="h-3 w-12" /><Bar className="h-4 w-16" /></div>
           <div className="flex items-center gap-3">
             <Bar className="h-10 w-10 shrink-0" />
             <div className="min-w-0 flex-1 space-y-1.5">
@@ -283,81 +240,26 @@ function TableSkeleton({
           </div>
           <Bar className={`h-4 ${widths[(i + 2) % widths.length]}`} />
           <Bar className={`h-4 ${widths[(i + 1) % widths.length]}`} />
-          <div className="space-y-1.5">
-            <Bar className={`h-4 ${widths[(i + 3) % widths.length]}`} />
-            <Bar className="h-3 w-1/2" />
-          </div>
-          {recent && <Bar className="h-4 w-16" />}
-          <div className="hidden space-y-1 lg:block">
-            <Bar className="h-7 w-24" />
-            <Bar className="h-3 w-32 max-w-full" />
-          </div>
+          <Bar className={`h-4 ${widths[(i + 3) % widths.length]}`} />
+          <div className="hidden space-y-1 lg:block"><Bar className="h-7 w-24" /><Bar className="h-3 w-32 max-w-full" /></div>
+          <Bar className="hidden h-10 w-32 rounded-xl lg:block" />
         </div>
       ))}
     </div>
   );
 }
 
-/* One soft track with a navy tab for the chosen view, each with its count.
-   A tab with nothing in it is dimmed so the useful tabs stand out. */
-function SegmentedTabs<T extends string>({
-  value, onChange, options, label,
-}: {
-  value: T;
-  onChange: (v: T) => void;
-  options: { key: T; label: string; count: number }[];
-  label: string;
-}) {
+function ChartSkeleton() {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="inline-flex h-10 max-w-full gap-0 overflow-x-auto rounded-xl bg-white p-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {options.map((o) => {
-        const active = value === o.key;
-        return (
-          <button
-            key={o.key}
-            type="button"
-            onClick={() => onChange(o.key)}
-            aria-pressed={active}
-            className={`flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[9px] px-3.5 text-[14px] font-semibold transition ${FOCUS_RING} ${
-              active
-                ? "bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))]"
-                : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-            }`}
-          >
-            {o.label}
-            <span
-              className={`inline-flex h-5 min-w-[22px] items-center justify-center rounded-full px-1.5 text-[12px] font-bold tabular-nums ${
-                active ? "bg-white/20" : "bg-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]"
-              } ${o.count === 0 && !active ? "opacity-50" : ""}`}
-            >
-              {o.count}
-            </span>
-          </button>
-        );
-      })}
+    <div role="status" aria-busy="true" className="px-5 pb-5">
+      <span className="sr-only">Loading chart</span>
+      <Bar className="h-[170px] w-full rounded-xl" />
     </div>
   );
 }
 
-/* Peso sign and amount, no circle behind it. */
-function TotalCell({ total }: { total?: number }) {
-  if (total === undefined) {
-    return <span className="text-[14px] text-[hsl(var(--muted-foreground))]" aria-label="Not billed">—</span>;
-  }
-  return (
-    <p className="flex items-center gap-1.5 text-[14px] font-extrabold tabular-nums" aria-label={peso(total)}>
-      <span aria-hidden="true" className="text-[14px] font-extrabold leading-none text-[hsl(43_72%_40%)]">₱</span>
-      <span aria-hidden="true">{peso(total).slice(1)}</span>
-    </p>
-  );
-}
-
-/* Panel shown in place of a table when its data couldn't be read, so a
-   failed query never looks like "nothing booked". */
+/* Panel shown in place of data that couldn't be read, so a failed query
+   never looks like "nothing there". */
 function LoadFailed({ what }: { what: string }) {
   return (
     <div className="p-14 text-center">
@@ -370,116 +272,285 @@ function LoadFailed({ what }: { what: string }) {
   );
 }
 
-async function fetchDashboard() {
-  const todayStr = toLocalISO(new Date());
-  const weekAgo = toLocalISO(new Date(Date.now() - 7 * 86_400_000));
-  const dayStart = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
-  const dayEnd = new Date(new Date().setHours(24, 0, 0, 0)).toISOString();
+/* ── Charts (plain SVG, no chart library) ──
+   Light sky and mint on purpose: no navy or gold in the graphs. */
 
-  const [
-    todayApptsRaw, pendingRes, paymentsRes, weekRes,
-  ] = await Promise.all([
-    fetchAppointmentsInRange(todayStr, todayStr),
-    /* Awaiting confirmation counts every date, not just today. */
-    (supabase as any)
-      .from("appointments")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "incoming"),
-    /* Money taken today, read from `payments` rather than invoices. */
-    (supabase as any)
+const WAVE = { line: "#5BB4E5", fillTop: "#6DBDE8", dot: "#5BB4E5" };
+
+/* Smooth curve through the points. Control points are held between the
+   neighbouring values so the wave never dips below zero or overshoots a peak. */
+function wavePath(p: { x: number; y: number }[]) {
+  if (p.length === 0) return "";
+  let d = `M${p[0].x.toFixed(1)},${p[0].y.toFixed(1)}`;
+  for (let i = 0; i < p.length - 1; i++) {
+    const a = p[i - 1] ?? p[i];
+    const b = p[i];
+    const c = p[i + 1];
+    const e = p[i + 2] ?? c;
+    const lo = Math.min(b.y, c.y);
+    const hi = Math.max(b.y, c.y);
+    const clamp = (y: number) => Math.min(hi, Math.max(lo, y));
+    const c1x = b.x + (c.x - a.x) / 6;
+    const c1y = clamp(b.y + (c.y - a.y) / 6);
+    const c2x = c.x - (e.x - b.x) / 6;
+    const c2y = clamp(c.y - (e.y - b.y) / 6);
+    d += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${c.x.toFixed(1)},${c.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+function AppointmentsChart({ days }: { days: { iso: string; count: number }[] }) {
+  const max = Math.max(...days.map((d) => d.count), 0);
+  const yMax = Math.max(4, Math.ceil(max / 4) * 4);
+  const ticks = [0, 1, 2, 3, 4].map((i) => (yMax / 4) * i);
+  const BASE = 160;
+  const PLOT = 120;
+  const X0 = 52;
+  const X1 = 536;
+  const step = days.length > 1 ? (X1 - X0) / (days.length - 1) : 0;
+  const pts = days.map((d, i) => ({ x: X0 + i * step, y: BASE - (d.count / yMax) * PLOT }));
+  const line = wavePath(pts);
+  const area = pts.length ? `${line} L${pts[pts.length - 1].x.toFixed(1)},${BASE} L${pts[0].x.toFixed(1)},${BASE} Z` : "";
+  const last = pts[pts.length - 1];
+  const label = days
+    .map((d) => `${safeDate(d.iso, { month: "short", day: "numeric" })}: ${d.count}`)
+    .join(", ");
+  return (
+    <svg viewBox="0 0 560 190" width="100%" role="img" aria-label={`Appointments per day. ${label}`}>
+      <defs>
+        <linearGradient id="appts-wave" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={WAVE.fillTop} stopOpacity=".42" />
+          <stop offset="1" stopColor={WAVE.fillTop} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {ticks.map((t) => {
+        const y = BASE - (t / yMax) * PLOT;
+        return (
+          <g key={t}>
+            <line x1="40" x2="550" y1={y} y2={y} strokeDasharray={t === 0 ? undefined : "3 5"} className={t === 0 ? "stroke-[hsl(var(--muted-foreground)/.5)]" : "stroke-[hsl(var(--border))]"} strokeWidth="1" />
+            <text x="32" y={y + 4} textAnchor="end" fontSize="11" className="fill-[hsl(var(--muted-foreground))]">{t}</text>
+          </g>
+        );
+      })}
+      <path d={area} fill="url(#appts-wave)" />
+      <path d={line} fill="none" stroke={WAVE.line} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      {days.map((d, i) => {
+        const isToday = i === days.length - 1;
+        /* Label every other day so 14 dates fit on a narrow card; today is always labelled. */
+        const show = isToday || (days.length - 1 - i) % 2 === 0;
+        return show ? (
+          <text
+            key={d.iso}
+            x={pts[i].x} y="178" textAnchor="middle" fontSize="11"
+            fontWeight={isToday ? 700 : 400}
+            className={isToday ? "fill-[hsl(var(--foreground))]" : "fill-[hsl(var(--muted-foreground))]"}
+          >
+            {Number(d.iso.slice(8, 10))}
+          </text>
+        ) : null;
+      })}
+      {last && (
+        <g>
+          <circle cx={last.x} cy={last.y} r="6" fill="#fff" stroke={WAVE.dot} strokeWidth="3" />
+          <text x={last.x} y={Math.max(12, last.y - 12)} textAnchor="middle" fontSize="12" fontWeight="700" className="fill-[hsl(var(--foreground))]">
+            {days[days.length - 1].count}
+          </text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/* Light palette for the donut. The percentage next to each colour in the
+   legend carries the meaning, so the slices don't rely on colour alone. */
+const DONUT_COLORS = ["#5BB4E5", "#6CCFB0", "#93B4EC", "#EFB08C", "#B4C0CA"];
+const DONUT_C = 2 * Math.PI * 52;
+
+function RevenueDonut({ items }: { items: { service: string; amount: number }[] }) {
+  /* Top four services by revenue, everything else grouped as "Other". */
+  const slices = useMemo(() => {
+    const top = items.slice(0, 4).map((i) => ({ label: titleCase(i.service) || "Unspecified", amount: i.amount }));
+    const rest = items.slice(4).reduce((s, i) => s + i.amount, 0);
+    return rest > 0 ? [...top, { label: "Other", amount: rest }] : top;
+  }, [items]);
+  const total = slices.reduce((s, i) => s + i.amount, 0);
+  let cum = 0;
+  return (
+    <div className="flex flex-wrap items-center gap-5">
+      <svg
+        viewBox="0 0 140 140" width="150" height="150" role="img"
+        aria-label={`Share of revenue by service: ${slices.map((s) => `${s.label} ${Math.round((s.amount / total) * 100)} percent`).join(", ")}`}
+      >
+        <g fill="none" strokeWidth="22" transform="rotate(-90 70 70)">
+          {slices.map((s, i) => {
+            const len = (s.amount / total) * DONUT_C;
+            const offset = -cum;
+            cum += len;
+            return (
+              <circle
+                key={s.label} cx="70" cy="70" r="52"
+                style={{ stroke: DONUT_COLORS[i % DONUT_COLORS.length] }}
+                strokeDasharray={`${len} ${DONUT_C}`} strokeDashoffset={offset}
+              />
+            );
+          })}
+        </g>
+      </svg>
+      <ul className="m-0 flex min-w-[150px] flex-1 list-none flex-col gap-2 p-0">
+        {slices.map((s, i) => (
+          <li key={s.label} className="flex items-center gap-2 text-[13px]" title={pesoShort(s.amount)}>
+            <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: DONUT_COLORS[i % DONUT_COLORS.length] }} />
+            <span className="min-w-0 break-words">{s.label}</span>
+            <b className="ml-auto tabular-nums">{Math.round((s.amount / total) * 100)}%</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ── Data ── */
+
+/* Sums every payment, reading 1,000 rows at a time because a single request
+   returns at most that many. */
+async function sumPayments() {
+  let total = 0;
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await (supabase as any)
       .from("payments")
       .select("amount")
-      .gte("paid_at", dayStart)
-      .lt("paid_at", dayEnd),
-    /* The week's patient activity: appointments only. Days before today:
-       today's visits are already in Today's schedule, and without an upper
-       bound, future bookings would fill the limit and push out real visits. */
+      .order("paid_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    (data || []).forEach((p: any) => { total += Number(p.amount || 0); });
+    if (!data || data.length < 1000) break;
+  }
+  return total;
+}
+
+async function fetchDashboard() {
+  const todayStr = toLocalISO(new Date());
+  const monthStart = `${todayStr.slice(0, 7)}-01`;
+  const dayList: string[] = Array.from({ length: CHART_DAYS }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (CHART_DAYS - 1 - i));
+    return toLocalISO(d);
+  });
+
+  const [readyRes, ownersRes, petsRes, dailyRes, monthRes, totalRevenue] = await Promise.all([
+    /* Confirmed visits dated today or earlier that are not completed yet. */
     (supabase as any)
       .from("appointments")
-      .select("id, pet_id, pet_name, pet_species, pet_age, pet_gender, client_id, client_name, client_phone, service, assigned_staff_id, assigned_staff_name, assigned_staff_role, requested_date, scheduled_time, status, confirmed_by_staff_id, created_by_staff_id")
-      .gte("requested_date", weekAgo)
-      .lt("requested_date", todayStr)
-      .in("status", ["confirmed", "completed"])
-      .order("requested_date", { ascending: false })
-      .limit(50),
+      .select("id, pet_id, pet_name, pet_species, pet_age, pet_gender, client_name, service, assigned_staff_id, assigned_staff_name, assigned_staff_role, requested_date, scheduled_time, status, confirmed_by_staff_id, created_by_staff_id")
+      .eq("status", "confirmed")
+      .lte("requested_date", todayStr)
+      .order("requested_date", { ascending: true })
+      .limit(200),
+    (supabase as any)
+      .from("clients")
+      .select("id", { count: "exact", head: true })
+      .is("deleted_at", null),
+    (supabase as any)
+      .from("pets")
+      .select("id", { count: "exact", head: true }),
+    /* Appointments per day for the chart. Cancelled visits are left out. */
+    (supabase as any)
+      .from("appointments")
+      .select("requested_date, status")
+      .gte("requested_date", dayList[0])
+      .lte("requested_date", todayStr)
+      .in("status", COUNTS_TODAY),
+    /* Completed visits this month, to split billed revenue by service. */
+    (supabase as any)
+      .from("appointments")
+      .select("id, service")
+      .eq("status", "completed")
+      .gte("requested_date", monthStart)
+      .lte("requested_date", todayStr)
+      .limit(1000),
+    sumPayments(),
   ]);
 
   /* Supabase returns { data: null, error } instead of throwing. Without this
-     check a failed query would show as zero payments or no visits. */
-  const failed = [pendingRes, paymentsRes, weekRes].find((r: any) => r.error);
+     check a failed query would show as zero. */
+  const failed = [readyRes, ownersRes, petsRes, dailyRes, monthRes].find((r: any) => r.error);
   if (failed) throw failed.error;
 
-  const todayAppts = [...todayApptsRaw].sort(
-    (a, b) => timeToMinutes(a.scheduled_time) - timeToMinutes(b.scheduled_time)
+  const readyAppts: any[] = (readyRes.data || []).sort(
+    (a: any, b: any) =>
+      (a.requested_date ?? "").localeCompare(b.requested_date ?? "") ||
+      timeToMinutes(a.scheduled_time) - timeToMinutes(b.scheduled_time)
   );
 
-  const takenToday = (paymentsRes.data || [])
-    .reduce((s: number, p: any) => s + Number(p.amount || 0), 0);
+  const counts: Record<string, number> = {};
+  (dailyRes.data || []).forEach((r: any) => {
+    const day = String(r.requested_date || "").slice(0, 10);
+    counts[day] = (counts[day] ?? 0) + 1;
+  });
+  const daily = dayList.map((iso) => ({ iso, count: counts[iso] ?? 0 }));
 
-  /* What each of those visits was billed, for the Total column. An
-     appointment can have more than one invoice, so the amounts are added. */
-  const weekActivity: any[] = weekRes.data || [];
-  const weekTotals: Record<string, number> = {};
-  const weekIds = weekActivity.map((r) => r.id);
-  if (weekIds.length > 0) {
-    const { data: invs, error: invErr } = await (supabase as any)
+  /* Billed amount per service this month. Each invoice line counts under its
+     own service name, so a visit with five services splits across them. */
+  const monthAppts: any[] = monthRes.data || [];
+  const monthIds = monthAppts.map((a) => a.id);
+  const invoiceIds: string[] = [];
+  for (let i = 0; i < monthIds.length; i += 100) {
+    const { data: invs, error } = await (supabase as any)
       .from("invoices")
-      .select("appointment_id, total_amount")
-      .in("appointment_id", weekIds);
-    if (invErr) throw invErr;
-    (invs || []).forEach((i: any) => {
-      if (i.appointment_id) {
-        weekTotals[i.appointment_id] = (weekTotals[i.appointment_id] ?? 0) + Number(i.total_amount || 0);
-      }
+      .select("id")
+      .in("appointment_id", monthIds.slice(i, i + 100));
+    if (error) throw error;
+    (invs || []).forEach((inv: any) => invoiceIds.push(inv.id));
+  }
+  const byService: Record<string, number> = {};
+  for (let i = 0; i < invoiceIds.length; i += 100) {
+    const batch = invoiceIds.slice(i, i + 100);
+    /* The database returns at most 1,000 rows per request, so read every page. */
+    for (let from = 0; ; from += 1000) {
+      const { data: items, error } = await (supabase as any)
+        .from("invoice_items")
+        .select("id, service_name, subtotal")
+        .in("invoice_id", batch)
+        .order("id", { ascending: true })
+        .range(from, from + 999);
+      if (error) throw error;
+      (items || []).forEach((it: any) => {
+        const name = String(it.service_name || "").trim() || "Unspecified";
+        byService[name] = (byService[name] ?? 0) + Number(it.subtotal || 0);
+      });
+      if (!items || items.length < 1000) break;
+    }
+  }
+  const serviceRevenue = Object.entries(byService)
+    .map(([service, amount]) => ({ service, amount }))
+    .filter((s) => s.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  /* Current pet photo, age and gender: appointment snapshots can be empty or stale. */
+  const petPhotos: Record<string, string> = {};
+  const petProfiles: Record<string, { age: number | null; gender: string | null }> = {};
+  const petIds = Array.from(new Set(readyAppts.map((a: any) => a.pet_id).filter(Boolean))) as string[];
+  for (let i = 0; i < petIds.length; i += 100) {
+    const { data: pets, error } = await (supabase as any)
+      .from("pets").select("id, photo_url, age, gender").in("id", petIds.slice(i, i + 100));
+    if (error) throw error;
+    (pets || []).forEach((p: any) => {
+      if (p.photo_url) petPhotos[p.id] = p.photo_url;
+      petProfiles[p.id] = { age: p.age ?? null, gender: p.gender ?? null };
     });
   }
 
-  /* Load current owner and pet details just like the Appointments table.
-     Appointment snapshots can be empty or stale for these profile fields. */
-  const petPhotos: Record<string, string> = {};
-  const petProfiles: Record<string, { age: number | null; gender: string | null }> = {};
-  const petIds = Array.from(new Set(
-    [...todayAppts, ...weekActivity].map((a: any) => a.pet_id).filter(Boolean)
-  )) as string[];
-  if (petIds.length > 0) {
-    for (let i = 0; i < petIds.length; i += 100) {
-      const { data: pets, error } = await (supabase as any)
-        .from("pets").select("id, photo_url, age, gender").in("id", petIds.slice(i, i + 100));
-      if (error) throw error;
-      (pets || []).forEach((p: any) => {
-        if (p.photo_url) petPhotos[p.id] = p.photo_url;
-        petProfiles[p.id] = { age: p.age ?? null, gender: p.gender ?? null };
-      });
-    }
-  }
-
-  const ownerPhones: Record<string, string | null> = {};
-  const ownerIds = Array.from(new Set(
-    [...todayAppts, ...weekActivity].map((a: any) => a.client_id).filter(Boolean)
-  )) as string[];
-  if (ownerIds.length > 0) {
-    for (let i = 0; i < ownerIds.length; i += 100) {
-      const { data: owners, error } = await (supabase as any)
-        .from("clients")
-        .select("id, phone")
-        .in("id", ownerIds.slice(i, i + 100))
-        .is("deleted_at", null);
-      if (error) throw error;
-      (owners || []).forEach((owner: { id: string; phone: string | null }) => {
-        ownerPhones[owner.id] = owner.phone;
-      });
-    }
-  }
-
   return {
-    todayAppts,
+    readyAppts,
     petPhotos,
     petProfiles,
-    ownerPhones,
-    pendingCount: pendingRes.count ?? 0,
-    takenToday,
-    weekActivity,
-    weekTotals,
+    totalRevenue,
+    ownersCount: ownersRes.count ?? 0,
+    petsCount: petsRes.count ?? 0,
+    daily,
+    serviceRevenue,
+    monthLabel: new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" }),
   };
 }
 
@@ -512,15 +583,14 @@ async function fetchLowStockCount() {
   ).length;
 }
 
-/* A figure card that links to the screen it summarises: label with an icon,
-   a big value and a caption ending in a chevron. The cards sit in one strip
-   with hairline dividers. `tone` marks something to act on: a small dot beside
-   the label and the number's colour, amber for warning and red for danger. */
+/* A separate figure card: label with an icon, a big value and a caption.
+   With `to` it links to the screen it summarises. `tone` marks something to
+   act on: a small dot beside the label and the number's colour. */
 function StatCard({
-  label, value, caption, to, icon: Icon, tone, className = "", loading = false,
+  label, value, caption, to, icon: Icon, tone, loading = false,
 }: {
-  label: string; value: string; caption: string; to: string; icon: LucideIcon;
-  tone?: "warn" | "danger"; className?: string; loading?: boolean;
+  label: string; value: string; caption: string; to?: string; icon: LucideIcon;
+  tone?: "warn" | "danger"; loading?: boolean;
 }) {
   const dot = tone === "danger" ? "bg-[hsl(12_58%_46%)]" : tone === "warn" ? "bg-[hsl(40_75%_48%)]" : "";
   const numberCls = tone === "danger"
@@ -528,11 +598,8 @@ function StatCard({
     : tone === "warn"
       ? "text-[hsl(40_70%_30%)]"
       : "text-[hsl(var(--foreground))]";
-  const base = `flex min-w-0 flex-col gap-2 border-b border-[hsl(var(--border))] bg-white px-4 py-4 sm:px-5 sm:py-5 lg:border-r lg:last:border-r-0 ${className}`;
+  const base = "flex min-w-0 flex-col gap-2 rounded-xl border border-[hsl(var(--border))] bg-white p-5 sm:p-6";
 
-  /* While loading the card keeps its label and icon and shows bars where the
-     number and caption will be, at the same heights. Not a link until it has
-     data. */
   if (loading) {
     return (
       <div role="status" aria-busy="true" className={base}>
@@ -545,8 +612,9 @@ function StatCard({
       </div>
     );
   }
-  return (
-    <Link to={to} className={`transition hover:bg-[hsl(var(--muted)/.45)] ${FOCUS_RING} ${base}`}>
+
+  const body = (
+    <>
       <span className="flex items-center justify-between gap-2 text-[13px] font-semibold text-[hsl(var(--muted-foreground))]">
         <span className="flex min-w-0 items-center gap-2">
           {dot && <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />}
@@ -554,7 +622,6 @@ function StatCard({
         </span>
         <Icon size={16} aria-hidden="true" className="shrink-0 text-[hsl(var(--muted-foreground)/.7)]" />
       </span>
-      {/* Larger peso amounts use a slightly smaller size to keep the figures legible. */}
       <span
         className={`block min-w-0 break-words font-bold leading-[1.1] tracking-[-.02em] tabular-nums ${
           value.length > 9 ? "text-[24px]" : value.length > 7 ? "text-[28px]" : "text-[32px]"
@@ -563,17 +630,17 @@ function StatCard({
         {value}
       </span>
       <span className="flex min-w-0 items-start gap-0.5 text-[12.5px] leading-snug text-[hsl(var(--muted-foreground))]">
-        <span className="min-w-0 break-words">{caption}</span><ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <span className="min-w-0 break-words">{caption}</span>
+        {to && <ChevronRight size={13} strokeWidth={2.5} aria-hidden="true" className="mt-0.5 shrink-0" />}
       </span>
-    </Link>
+    </>
   );
-}
 
-type ScheduleFilter = "all" | "todo" | "done";
-
-function minutesNow() {
-  const n = new Date();
-  return n.getHours() * 60 + n.getMinutes();
+  return to ? (
+    <Link to={to} className={`${base} transition hover:bg-[hsl(var(--muted)/.45)] ${FOCUS_RING}`}>{body}</Link>
+  ) : (
+    <div className={base}>{body}</div>
+  );
 }
 
 export default function Dashboard() {
@@ -593,12 +660,12 @@ export default function Dashboard() {
   });
   const lowStockCount = lowStockQuery.data ?? 0;
 
-  /* Names and job titles for the Service and Status columns, as in Appointments. */
+  /* Names and job titles for the Staff column. */
   const { data: staffDirectory = [], isLoading: staffLoading } = useQuery({
     queryKey: ["staff-directory"],
     queryFn: fetchStaffDirectory,
   });
-  /* The tables wait for the staff names too, so rows don't flash "Unknown staff". */
+  /* The table waits for the staff names too, so rows don't flash "Unknown staff". */
   const isLoading = dashLoading || staffLoading;
 
   const staffMap = useMemo(
@@ -612,63 +679,17 @@ export default function Dashboard() {
     [staffDirectory]
   );
 
-  const [schedulePage, setSchedulePage] = useState(1);
-  const [activityPage, setActivityPage] = useState(1);
-  const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilter>("all");
-  const [scheduleQuery, setScheduleQuery] = useState("");
+  const [readyPage, setReadyPage] = useState(1);
 
-  const todayAppointments = data?.todayAppts ?? [];
-
-  /* "Next up" means chronologically next, not just the first pending row.
-     The clock ticks every minute so it doesn't freeze at page load. */
-  const [nowMinutes, setNowMinutes] = useState(minutesNow);
-  useEffect(() => {
-    const t = setInterval(() => setNowMinutes(minutesNow()), REFRESH_MS);
-    return () => clearInterval(t);
-  }, []);
-  const isOpen = (a: any) => a.status === "confirmed" || a.status === "incoming";
-  const nextUp = todayAppointments.find(
-    (a) => isOpen(a) && timeToMinutes(a.scheduled_time) >= nowMinutes
+  const readyAll = data?.readyAppts ?? [];
+  const readyTotalPages = Math.max(1, Math.ceil(readyAll.length / WIDGET_PAGE_SIZE));
+  const readyCurrentPage = Math.min(readyPage, readyTotalPages);
+  const readyRows = readyAll.slice(
+    (readyCurrentPage - 1) * WIDGET_PAGE_SIZE, readyCurrentPage * WIDGET_PAGE_SIZE
   );
 
-  /* Today's schedule lists every visit that is actually happening today
-     (pending, confirmed and completed). Cancelled visits aren't happening,
-     so they're left out. The header line below carries the day's count. */
-  const scheduleAll = todayAppointments.filter((a) => COUNTS_TODAY.includes(a.status));
-  const todoCount = scheduleAll.filter(isOpen).length;
-  const doneCount = scheduleAll.filter((a) => a.status === "completed").length;
-  const searchText = scheduleQuery.trim().toLowerCase();
-  const scheduleAppointments = scheduleAll.filter((a) =>
-    (scheduleFilter === "all" || (scheduleFilter === "todo" ? isOpen(a) : a.status === "completed")) &&
-    (!searchText ||
-      [a.pet_name, a.client_name, a.client_phone, a.service, assignedStaffLabel(a, staffMap)]
-        .filter(Boolean).join(" ").toLowerCase().includes(searchText))
-  );
-  const scheduleTotalPages = Math.max(1, Math.ceil(scheduleAppointments.length / WIDGET_PAGE_SIZE));
-  const scheduleCurrentPage = Math.min(schedulePage, scheduleTotalPages);
-  const scheduleRows = scheduleAppointments.slice(
-    (scheduleCurrentPage - 1) * WIDGET_PAGE_SIZE, scheduleCurrentPage * WIDGET_PAGE_SIZE
-  );
-  const pickFilter = (f: ScheduleFilter) => { setScheduleFilter(f); setSchedulePage(1); };
+  const dailyTotal = (data?.daily ?? []).reduce((s, d) => s + d.count, 0);
 
-  /* Recent visits: things that actually happened or are booked in (confirmed,
-     completed), newest first. Same-day rows are ordered by time because the
-     time is stored as text. */
-  const activityAppointments = (data?.weekActivity ?? [])
-    .filter((row: any) => row.status === "confirmed" || row.status === "completed")
-    .sort((a: any, b: any) =>
-      (b.requested_date ?? "").localeCompare(a.requested_date ?? "") ||
-      timeToMinutes(b.scheduled_time) - timeToMinutes(a.scheduled_time)
-    );
-  const activityTotalPages = Math.max(1, Math.ceil(activityAppointments.length / WIDGET_PAGE_SIZE));
-  const activityCurrentPage = Math.min(activityPage, activityTotalPages);
-  const activityRows = activityAppointments.slice(
-    (activityCurrentPage - 1) * WIDGET_PAGE_SIZE, activityCurrentPage * WIDGET_PAGE_SIZE
-  );
-
-  const pendingCount = data?.pendingCount ?? 0;
-
-  /* Match the Appointments status attribution layout. */
   const attribution = (row: any) => {
     const id = row.confirmed_by_staff_id || row.created_by_staff_id;
     const name = id ? staffMap[id] : "";
@@ -689,10 +710,10 @@ export default function Dashboard() {
 
   return (
     <AdminLayout
-      title="Dashboard"
+      title="Overview"
       subtitle={todayLabel}
     >
-      <div className="mx-auto w-full max-w-[1440px] space-y-4 px-5 pb-8 sm:px-8 lg:px-10">
+      <div className="mx-auto w-full max-w-[1440px] space-y-6 px-5 pb-8 sm:px-8 lg:px-10">
         {isError && (
           <div
             role="alert"
@@ -730,24 +751,15 @@ export default function Dashboard() {
           </Link>
         )}
 
-        {/* ── Key daily metrics link to the screen where staff can act ── */}
-        <section aria-label="Today at a glance" className="-mx-5 grid grid-cols-1 border-t border-[hsl(var(--border))] sm:-mx-8 sm:grid-cols-2 lg:-mx-10 lg:grid-cols-4">
+        {/* ── Key figures: separate cards, not a joined strip ── */}
+        <section aria-label="Key figures" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
-            label="Today's appointments"
-            icon={CalendarDays}
+            label="Service payments"
+            icon={CreditCard}
             loading={dashLoading}
-            value={data ? String(scheduleAll.length) : "—"}
-            caption="Scheduled for today"
-            to="/appointments"
-          />
-          <StatCard
-            label="Pending confirmation"
-            icon={Clock3}
-            loading={dashLoading}
-            value={data ? String(pendingCount) : "—"}
-            caption="Requests needing a decision"
-            to="/appointments"
-            tone={data && pendingCount > 0 ? "warn" : undefined}
+            value={data ? pesoShort(data.totalRevenue) : "—"}
+            caption="Received to date, services only"
+            to="/billing"
           />
           <StatCard
             label="Low stock"
@@ -759,93 +771,89 @@ export default function Dashboard() {
             tone={!lowStockQuery.isError && lowStockCount > 0 ? "danger" : undefined}
           />
           <StatCard
-            label="Taken today"
-            icon={CreditCard}
+            label="Pet owners"
+            icon={Users}
             loading={dashLoading}
-            value={data ? pesoShort(data.takenToday) : "—"}
-            caption="Payments received today"
-            to="/billing"
+            value={data ? String(data.ownersCount) : "—"}
+            caption="Registered clients"
+          />
+          <StatCard
+            label="Pets registered"
+            icon={PawPrint}
+            loading={dashLoading}
+            value={data ? String(data.petsCount) : "—"}
+            caption="Across all owners"
           />
         </section>
 
-        {/* ── Today's schedule ── */}
-        <section className={PANEL} aria-labelledby="schedule-title">
-          <div className="flex items-center gap-3 px-5 py-4 max-[600px]:flex-col max-[600px]:items-stretch">
-            <div className="min-w-0 shrink-0 max-[600px]:w-full">
-              <h2 id="schedule-title" className="text-[17px] font-extrabold leading-6">Today&apos;s schedule</h2>
-              {isLoading ? (
-                <Bar className="mt-2 h-4 w-44" />
-              ) : failedWithNoData ? (
-                <p className="text-[13px] text-[hsl(var(--muted-foreground))]">Not available right now</p>
-              ) : (
+        {/* ── Charts ── */}
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <section className={PANEL} aria-labelledby="appts-chart-title">
+            <div className={sectionHead}>
+              <div>
+                <h2 id="appts-chart-title" className="text-[17px] font-extrabold leading-6">Appointments, last {CHART_DAYS} days</h2>
                 <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
-                  {scheduleAll.length === 0
-                    ? "No appointments scheduled today"
-                    : `${todoCount} still to go · ${doneCount} completed`}
+                  {data ? `${dailyTotal} in total · today highlighted` : "Cancelled visits not counted"}
                 </p>
-              )}
+              </div>
             </div>
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-center gap-2 max-[600px]:w-full max-[600px]:flex-wrap">
-              {isLoading ? (
-                <div aria-hidden="true" className="flex min-w-0 flex-nowrap items-center justify-center gap-2 max-[600px]:flex-wrap">
-                  <Bar className="h-10 w-[200px] max-w-full rounded-xl" />
-                  <Bar className="h-10 w-[180px] max-w-full rounded-[10px]" />
-                </div>
-              ) : !failedWithNoData ? (
-                <>
-                  <SegmentedTabs<ScheduleFilter>
-                    label="Show appointments"
-                    value={scheduleFilter}
-                    onChange={pickFilter}
-                    options={[
-                      { key: "all", label: "All", count: scheduleAll.length },
-                      { key: "todo", label: "Still to go", count: todoCount },
-                      { key: "done", label: "Completed", count: doneCount },
-                    ]}
-                  />
-                  <label className="flex h-10 min-w-[130px] w-[clamp(130px,24vw,280px)] shrink items-center gap-2 rounded-[10px] border border-[hsl(var(--card-border))] bg-white px-3 focus-within:border-[hsl(var(--primary))] focus-within:ring-2 focus-within:ring-[hsl(var(--primary)/.15)]">
-                    <Search size={16} className="shrink-0 text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={scheduleQuery}
-                      onChange={(e) => { setScheduleQuery(e.target.value); setSchedulePage(1); }}
-                      placeholder="Search patient, owner or service"
-                      aria-label="Search schedule"
-                      className="min-w-0 flex-1 bg-transparent py-2.5 text-[14px] !outline-none !ring-0 !shadow-none placeholder:text-[hsl(var(--muted-foreground))]"
-                    />
-                  </label>
-                </>
-              ) : null}
-              <Link
-                to="/appointments?new=1"
-                aria-label="Add a walk-in appointment"
-                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-[10px] bg-[hsl(var(--primary))] px-4 text-[14px] font-bold text-[hsl(var(--primary-foreground))] shadow-[0_4px_12px_rgb(5_31_66/.25)] transition hover:opacity-90 ${FOCUS_RING}`}
-              >
-                <Plus size={16} strokeWidth={2.6} aria-hidden="true" />
-                Walk-in
-              </Link>
-            </div>
-          </div>
+            {isLoading ? (
+              <ChartSkeleton />
+            ) : failedWithNoData ? (
+              <LoadFailed what="the appointments chart" />
+            ) : dailyTotal === 0 ? (
+              <div className="px-5 pb-8 pt-4 text-center">
+                <p className="text-[15px] font-bold">No appointments in this period</p>
+                <p className="mt-1 text-[14px] text-[hsl(var(--muted-foreground))]">The chart fills in as visits are booked.</p>
+              </div>
+            ) : (
+              <div className="px-5 pb-5"><AppointmentsChart days={data!.daily} /></div>
+            )}
+          </section>
 
-          {isLoading ? (
-            <TableSkeleton cols={ROW_COLS} heads={["Date & Time", "Patient", "Owner", "Service", "Staff", "Status"]} />
-          ) : failedWithNoData ? (
-            <LoadFailed what="today's schedule" />
-          ) : scheduleAll.length === 0 ? (
-            <div className="p-14 text-center">
-              <CalendarDays className="mx-auto text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-              <p className="mt-3 text-[15px] font-bold">Nothing booked today</p>
-              <p className="mx-auto mt-1 max-w-sm text-[14px] text-[hsl(var(--muted-foreground))]">Bookings from the mobile app appear here.</p>
+          <section className={PANEL} aria-labelledby="revenue-chart-title">
+            <div className={sectionHead}>
+              <div>
+                <h2 id="revenue-chart-title" className="text-[17px] font-extrabold leading-6">Revenue by service</h2>
+                <p className="text-[13px] text-[hsl(var(--muted-foreground))]">{data ? `${data.monthLabel}, billed services` : "This month"}</p>
+              </div>
             </div>
-          ) : scheduleAppointments.length === 0 ? (
-            <div className="p-12 text-center">
-              <p className="text-[15px] font-bold">
-                {searchText
-                  ? "No appointments match this search"
-                  : scheduleFilter === "todo" ? "All caught up for today" : "Nothing completed yet"}
-              </p>
-              <p className="mt-1 text-[14px] text-[hsl(var(--muted-foreground))]">
-                {searchText ? "Try a different name or service." : "Try a different tab."}
+            {isLoading ? (
+              <ChartSkeleton />
+            ) : failedWithNoData ? (
+              <LoadFailed what="revenue by service" />
+            ) : data!.serviceRevenue.length === 0 ? (
+              <div className="px-5 pb-8 pt-4 text-center">
+                <p className="text-[15px] font-bold">No billed visits this month</p>
+                <p className="mt-1 text-[14px] text-[hsl(var(--muted-foreground))]">Completed and billed visits appear here.</p>
+              </div>
+            ) : (
+              <div className="px-5 pb-5"><RevenueDonut items={data!.serviceRevenue} /></div>
+            )}
+          </section>
+        </div>
+
+        {/* ── Ready to bill and complete ── */}
+        <section className={PANEL} aria-labelledby="ready-title">
+          <div className={sectionHead}>
+            <div>
+              <h2 id="ready-title" className="text-[17px] font-extrabold leading-6">Ready to bill and complete</h2>
+              <p className="text-[13px] text-[hsl(var(--muted-foreground))]">Confirmed visits dated today or earlier that are not completed yet</p>
+            </div>
+            <Link to="/appointments" className={sectionLink}>
+              View all <ChevronRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+          {isLoading ? (
+            <TableSkeleton heads={["Date & Time", "Patient", "Owner", "Service", "Staff", "Status", ""]} />
+          ) : failedWithNoData ? (
+            <LoadFailed what="visits to bill" />
+          ) : readyAll.length === 0 ? (
+            <div className="p-14 text-center">
+              <Check className="mx-auto text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
+              <p className="mt-3 text-[15px] font-bold">Nothing waiting to be billed</p>
+              <p className="mx-auto mt-1 max-w-sm text-[14px] text-[hsl(var(--muted-foreground))]">
+                Confirmed visits appear here once their date arrives.
               </p>
             </div>
           ) : (
@@ -857,120 +865,14 @@ export default function Dashboard() {
                 <span>Service</span>
                 <span>Staff</span>
                 <span>Status</span>
+                <span />
               </div>
-              {scheduleRows.map((apt) => {
-                const active = isOpen(apt);
-                const passed =
-                  active && !!apt.requested_date && !!apt.scheduled_time &&
-                  slotPassed(apt.requested_date, apt.scheduled_time);
-                const flag = passed
-                  ? apt.status === "incoming"
-                    ? { label: "Time passed", cls: "bg-[hsl(15_72%_90%)] text-[hsl(15_60%_38%)]" }
-                    : { label: "Needs closing", cls: "bg-[hsl(40_55%_88%)] text-[hsl(40_55%_30%)]" }
-                  : nextUp?.id === apt.id
-                    ? { label: "Next", cls: "bg-[hsl(var(--accent)/.2)] text-[hsl(var(--foreground))]" }
-                    : null;
-                const staff = assignedStaffLabel(apt, staffMap);
-                const job = apt.assigned_staff_id ? jobMap[apt.assigned_staff_id] : apt.assigned_staff_role;
-                const ownerPhone = apt.client_phone || (apt.client_id ? data?.ownerPhones?.[apt.client_id] : null);
-                const pet = apt.pet_id ? data?.petProfiles?.[apt.pet_id] : undefined;
-                return (
-                  <Link key={apt.id} to="/appointments" className={`${ROW_BASE} ${ROW_COLS} ${FOCUS_RING}`}>
-                    <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
-                      <DateTimeCell time={apt.scheduled_time} date={apt.requested_date} flag={flag} />
-                      <span className="min-w-0 lg:hidden"><StatusCell status={apt.status} attribution={attribution(apt)} /></span>
-                    </div>
-                    <PatientCell
-                      name={apt.pet_name}
-                      species={apt.pet_species}
-                      age={apt.pet_age ?? pet?.age}
-                      gender={apt.pet_gender ?? pet?.gender}
-                      photo={apt.pet_id ? data?.petPhotos?.[apt.pet_id] : undefined}
-                    />
-                    <div className="min-w-0">
-                      <p className="break-words text-[14px] font-semibold leading-snug">{titleCase(apt.client_name)}</p>
-                      <p className="mt-0.5 break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">
-                        {fmtPhone(ownerPhone)}
-                      </p>
-                    </div>
-                    <p className="min-w-0 break-words text-[14px] font-bold leading-snug" title={apt.service}>
-                      {serviceLines(apt.service).map((line) => <span key={line} className="block">{line}</span>)}
-                    </p>
-                    <div className="min-w-0">
-                      <p
-                        title={[staff, job].filter(Boolean).join(" · ") || "No staff assigned"}
-                        className={`break-words text-[12.5px] leading-snug ${
-                          !staff && active
-                            ? "font-bold text-[hsl(40_70%_30%)]"
-                            : "text-[hsl(var(--muted-foreground))]"
-                        }`}
-                      >
-                        {staff || "Unassigned"}
-                      </p>
-                      {job && <p className="break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">{job}</p>}
-                    </div>
-                    <div className="hidden min-w-0 lg:block">
-                      <StatusCell status={apt.status} attribution={attribution(apt)} />
-                    </div>
-                  </Link>
-                );
-              })}
-              <div className={footer}>
-                <p className="text-[13px] text-[hsl(var(--muted-foreground))]">
-                  Showing <strong className="text-[hsl(var(--foreground))]">{scheduleAppointments.length}</strong> of {scheduleAll.length}
-                </p>
-                <Pager page={scheduleCurrentPage} totalPages={scheduleTotalPages} onChange={setSchedulePage} />
-              </div>
-            </>
-          )}
-        </section>
-
-        {/* ── Recent visits ── */}
-        <section className={PANEL} aria-labelledby="activity-title">
-          <div className={sectionHead}>
-            <div>
-              <h2 id="activity-title" className="text-[17px] font-extrabold leading-6">Recent visits</h2>
-              <p className="text-[13px] text-[hsl(var(--muted-foreground))]">Appointments over the last seven days, before today</p>
-            </div>
-            <Link to="/appointments" className={sectionLink}>
-              View all <ChevronRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-          {isLoading ? (
-            <TableSkeleton
-              cols={ROW_COLS_RECENT}
-              heads={["Date & Time", "Patient", "Owner", "Service", "Staff", "Billing", "Status"]}
-              recent
-            />
-          ) : failedWithNoData ? (
-            <LoadFailed what="recent visits" />
-          ) : activityAppointments.length === 0 ? (
-            <div className="p-14 text-center">
-              <PawPrint className="mx-auto text-[hsl(var(--muted-foreground))]" aria-hidden="true" />
-              <p className="mt-3 text-[15px] font-bold">Nothing recorded this week</p>
-              <p className="mx-auto mt-1 max-w-sm text-[14px] text-[hsl(var(--muted-foreground))]">
-                Appointments appear here as they&apos;re confirmed and completed.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div aria-hidden="true" className={`${TABLE_HEAD} ${ROW_COLS_RECENT}`}>
-                <span>Date &amp; Time</span>
-                <span>Patient</span>
-                <span>Owner</span>
-                <span>Service</span>
-                <span>Staff</span>
-                <span>Billing</span>
-                <span>Status</span>
-              </div>
-              {activityRows.map((row: any) => {
-                const total = data?.weekTotals?.[row.id];
+              {readyRows.map((row: any) => {
                 const staff = assignedStaffLabel(row, staffMap);
                 const job = row.assigned_staff_id ? jobMap[row.assigned_staff_id] : row.assigned_staff_role;
-                const ownerPhone = row.client_phone || (row.client_id ? data?.ownerPhones?.[row.client_id] : null);
                 const pet = row.pet_id ? data?.petProfiles?.[row.pet_id] : undefined;
                 return (
-                  <Link key={row.id} to="/appointments" className={`${ROW_BASE} ${ROW_COLS_RECENT} ${FOCUS_RING}`}>
+                  <div key={row.id} className={`${ROW_BASE} ${ROW_COLS}`}>
                     <div className="flex min-w-0 items-center justify-between gap-2 lg:block">
                       <DateTimeCell time={row.scheduled_time} date={row.requested_date} />
                       <span className="min-w-0 lg:hidden"><StatusCell status={row.status} attribution={attribution(row)} /></span>
@@ -980,31 +882,41 @@ export default function Dashboard() {
                       species={row.pet_species}
                       age={row.pet_age ?? pet?.age}
                       gender={row.pet_gender ?? pet?.gender}
-                      photo={data?.petPhotos?.[row.pet_id]}
+                      photo={row.pet_id ? data?.petPhotos?.[row.pet_id] : undefined}
                     />
-                    <div className="min-w-0">
-                      <p className="break-words text-[14px] font-semibold leading-snug">{titleCase(row.client_name)}</p>
-                      <p className="mt-0.5 break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">
-                        {fmtPhone(ownerPhone)}
-                      </p>
-                    </div>
+                    <p className="min-w-0 break-words text-[14px] font-semibold leading-snug">{titleCase(row.client_name)}</p>
                     <p className="min-w-0 break-words text-[14px] font-bold leading-snug" title={row.service}>
                       {serviceLines(row.service).map((line) => <span key={line} className="block">{line}</span>)}
                     </p>
                     <div className="min-w-0">
-                      <p className="break-words text-[12.5px] leading-snug">{staff || "Unassigned"}</p>
+                      <p
+                        title={[staff, job].filter(Boolean).join(" · ") || "No staff assigned"}
+                        className={`break-words text-[12.5px] leading-snug ${
+                          staff ? "" : "font-bold text-[hsl(40_70%_30%)]"
+                        }`}
+                      >
+                        {staff || "Unassigned"}
+                      </p>
                       {job && <p className="break-words text-[12px] leading-snug text-[hsl(var(--muted-foreground))]">{job}</p>}
                     </div>
-                    <div className="min-w-0"><TotalCell total={total} /></div>
                     <div className="hidden min-w-0 lg:block">
                       <StatusCell status={row.status} attribution={attribution(row)} />
                     </div>
-                  </Link>
+                    <div className="lg:justify-self-end">
+                      <Link
+                        to="/appointments"
+                        aria-label={`Bill and complete ${row.pet_name || "this visit"}`}
+                        className={`inline-flex h-11 items-center whitespace-nowrap rounded-xl border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-bold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--primary))] hover:text-[hsl(var(--primary-foreground))] ${FOCUS_RING}`}
+                      >
+                        Bill / Complete
+                      </Link>
+                    </div>
+                  </div>
                 );
               })}
               <div className={footer}>
-                <p className="text-[13px] text-[hsl(var(--muted-foreground))]">{activityAppointments.length} total</p>
-                <Pager page={activityCurrentPage} totalPages={activityTotalPages} onChange={setActivityPage} />
+                <p className="text-[13px] text-[hsl(var(--muted-foreground))]">{readyAll.length} waiting</p>
+                <Pager page={readyCurrentPage} totalPages={readyTotalPages} onChange={setReadyPage} />
               </div>
             </>
           )}

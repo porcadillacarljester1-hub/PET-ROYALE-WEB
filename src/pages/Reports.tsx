@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AdminLayout from "@/components/AdminLayout";
+import { NotificationBell } from "@/components/NotificationBell";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchStaffDirectory, staffDisplayName } from "@/api/appointments";
@@ -14,7 +15,8 @@ import { toast } from "sonner";
 import { useAdminStore } from "@/store/adminStore";
 import {
   Download, CreditCard, ChevronLeft, ChevronRight,
-  Package, FileSpreadsheet, FileText, ChevronDown, Loader2,
+  Package, FileSpreadsheet, FileText, ChevronDown, Loader2, Wallet, TrendingUp, AlertTriangle,
+  type LucideIcon,
 } from "lucide-react";
 
 /* ₱610, ₱387.78, ₱1,465 — two decimals only when there is a fractional part.
@@ -40,6 +42,18 @@ function toISO(d: Date) {
 const clinicToday = () =>
   new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 const clinicNow = () => new Date(`${clinicToday()}T00:00:00`);
+
+/* The clinic's day, re-checked every minute. A Reports page left open past
+   midnight then moves on to the new day by itself instead of staying on
+   yesterday's dates. */
+function useClinicToday() {
+  const [day, setDay] = useState(clinicToday);
+  useEffect(() => {
+    const t = setInterval(() => setDay(clinicToday()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return day;
+}
 
 const addDays = (iso: string, n: number) => {
   const d = new Date(`${iso}T00:00:00`);
@@ -131,6 +145,26 @@ async function fetchHeadline(startDate: string, endDate: string) {
   };
 }
 
+/* Total revenue (payments received + Pet Essentials sales) for each block of
+   days in a period, for the trend chart. Block 0 starts on the first day. */
+async function fetchRevenueTrend(startDate: string, endDate: string, blockDays: number): Promise<number[]> {
+  const from = rangeFrom(startDate);
+  const to = rangeBefore(endDate);
+  const [payments, sales] = await Promise.all([
+    fetchAllRows(() => (supabase as any).from("payments").select("id, amount, paid_at").gte("paid_at", from).lt("paid_at", to)),
+    fetchAllRows(() => (supabase as any).from("product_sales").select("id, total_amount, sold_at").gte("sold_at", from).lt("sold_at", to)),
+  ]);
+  const blocks = Math.ceil((daysBetween(startDate, endDate) + 1) / blockDays);
+  const totals: number[] = Array.from({ length: blocks }, () => 0);
+  const add = (iso: string, amount: number) => {
+    const i = Math.floor(daysBetween(startDate, localDay(iso)) / blockDays);
+    if (i >= 0 && i < blocks) totals[i] += amount;
+  };
+  payments.forEach((p: any) => add(p.paid_at, Number(p.amount || 0)));
+  sales.forEach((s: any) => add(s.sold_at, Number(s.total_amount || 0)));
+  return totals.map((v) => Math.round(v * 100) / 100);
+}
+
 async function fetchTopProducts(startDate: string, endDate: string) {
   const rows = await fetchAllRows(() =>
     (supabase as any)
@@ -176,7 +210,7 @@ async function fetchServiceRevenue(startDate: string, endDate: string) {
   return Object.values(groups).sort((a, b) => b.revenue - a.revenue);
 }
 
-/* Revenue by category is product sales only, grouped by each product's own
+/* Sales by category is product sales only, grouped by each product's own
    category, so its total always equals the Product sales card. A sale whose
    product has since been deleted still counts, under "Uncategorised". */
 async function fetchCategorySales(startDate: string, endDate: string): Promise<[string, number][]> {
@@ -231,21 +265,23 @@ const RANGES: Record<string, () => { from: string; to: string }> = {
   },
 };
 
-/* Each category keeps its own colour everywhere: its row in the category
-   table and the bar of every product in Most purchased, so staff learn them once. */
+/* Each category keeps its own colour everywhere: its slice in the category
+   donut and the bar of every product in Most purchased, so staff learn them
+   once. None of these are the navy or gold of the page theme, so a slice is
+   never mistaken for part of the interface. */
 const UNCATEGORISED = "Uncategorised";
 const CATEGORY_COLORS: Record<string, string> = {
   "Grooming & Hygiene": "#0F766E",
-  "Vitamins & Supplements": "#D99A1E",
+  "Vitamins & Supplements": "#7C5CC4",
   "Flea, Tick & Deworming": "#D1583B",
-  "Pet Food": "#1F3A6B",
-  "Dental Care": "#4C9ED9",
-  "Treats & Enrichment": "#8A4F9E",
+  "Pet Food": "#3F8FCB",
+  "Dental Care": "#C2578F",
+  "Treats & Enrichment": "#5B9A3C",
   "Accessories & Essentials": "#6B7A90",
   [UNCATEGORISED]: "#B9B7AA",
 };
 // Categories the clinic adds later get a steady colour of their own.
-const EXTRA_COLORS = ["#2E8B57", "#B5476B", "#8C6D31", "#3F5F9E"];
+const EXTRA_COLORS = ["#2E8B57", "#B5476B", "#8C5A3C", "#4A7FA8"];
 function categoryColor(name: string) {
   if (CATEGORY_COLORS[name]) return CATEGORY_COLORS[name];
   let h = 0;
@@ -254,6 +290,12 @@ function categoryColor(name: string) {
 }
 const hexToRgb = (hex: string): [number, number, number] =>
   [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+
+/* Revenue by service: each service keeps the colour of its place in the
+   revenue ranking (1st blue, 2nd teal, ...), so it stays the same when the
+   list is re-sorted. Not the navy or gold of the page theme. */
+const SERVICE_COLORS = ["#3D8FDB", "#1F8A7D", "#7E5BC4", "#C0578F", "#D9692A", "#5B9A3C", "#6B7A90", "#B5476B"];
+const SERVICE_ACCENT = "#1F6FB8";
 
 /* Whole-number shares that always add up to exactly 100 (largest remainder). */
 function sharePercents(values: number[]): number[] {
@@ -279,6 +321,16 @@ function compare(current: number, previous: number | undefined): Delta | null {
   const pct = Math.round(((current - previous) / Math.abs(previous)) * 100);
   if (pct === 0) return { text: "Same as the previous period", short: "0%", dir: "flat" };
   return { text: `${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} than the previous period`, short: `${Math.abs(pct)}%`, dir: pct > 0 ? "up" : "down" };
+}
+
+/* The change in one service's revenue, in pesos, against the previous period. */
+function serviceChange(current: number, previous: number | undefined): { text: string; cls: string; sr: string } {
+  if (previous === undefined) return { text: "New", cls: "text-[hsl(var(--muted-foreground))]", sr: "Not billed in the previous period" };
+  const diff = Math.round((current - previous) * 100) / 100;
+  if (diff === 0) return { text: "No change", cls: "text-[hsl(var(--muted-foreground))]", sr: "Same as the previous period" };
+  return diff > 0
+    ? { text: `▲ ${peso(diff)}`, cls: "text-[hsl(152_55%_26%)]", sr: "Higher than the previous period" }
+    : { text: `▼ ${peso(-diff)}`, cls: "text-[hsl(15_60%_36%)]", sr: "Lower than the previous period" };
 }
 
 const LEGEND_GRID = "grid grid-cols-[12px_minmax(0,1fr)_48px_100px] items-center gap-x-3";
@@ -402,19 +454,25 @@ async function fetchExportData(startDate: string, endDate: string, detail = fals
 
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--accent))] focus-visible:ring-offset-2 focus-visible:ring-offset-[hsl(var(--background))]";
 
-/* Full-bleed layout: no side margins and no max width. Every panel is a
-   flat, full-width band separated by 1px lines (no floating rounded cards),
-   with small sentence-case headings and a 40px toolbar row. */
-const PAGE_WRAP = "w-full";
-const CARD = "border-b border-[hsl(var(--border))] bg-white";
-/* Segmented tabs, same as the Appointments status tabs. */
+/* Page look, same as Appointments, Billing and Services: a cream page, a
+   serif title, and rounded white panels with a hairline border. */
+const SERIF = {
+  fontFamily: '"Source Serif 4","Source Serif Pro","Libre Baskerville",Georgia,"Times New Roman",serif',
+} as const;
+const PANEL = "min-w-0 rounded-2xl border border-[#D6E0DD] bg-white px-5 py-[18px] shadow-[0_1px_2px_rgb(5_31_58/.05),0_10px_28px_-22px_rgb(5_31_58/.35)]";
+/* Period tabs: an underline under the chosen one, as on Appointments. */
 const SEG_TRACK =
-  "flex h-10 max-w-full items-end gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+  "flex h-11 max-w-full items-end gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
 const segTab = (active: boolean) =>
-  `-mb-px flex h-10 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-0.5 text-[14px] transition ${FOCUS_RING} ${
+  `-mb-px flex h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 text-[15px] transition ${FOCUS_RING} ${
     active
-      ? "border-[hsl(var(--primary))] font-bold text-[hsl(var(--foreground))]"
-      : "border-transparent font-semibold text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+      ? "border-[#B8913A] font-bold text-[#12264F]"
+      : "border-transparent font-medium text-[#6B7385] hover:text-[#12264F]"
+  }`;
+/* The small "By revenue / By times performed" switch on Revenue by service. */
+const sortBtn = (active: boolean) =>
+  `h-9 rounded-[9px] px-3 text-[13px] font-semibold transition ${FOCUS_RING} ${
+    active ? "bg-[#1F6FB8] text-white" : "text-[#5F6B7D] hover:text-[#12264F]"
   }`;
 /* Previous / Next, as on the Dashboard. */
 const PAGER_BTN =
@@ -459,7 +517,7 @@ function ExportMenu({
         title="Download this report"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border-[1.5px] border-[hsl(var(--primary))] bg-white px-4 text-[14px] font-semibold text-[hsl(var(--primary))] transition hover:bg-[hsl(var(--muted))] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+        className={`inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-[#14295A] bg-white px-4 text-[15px] font-bold text-[#14295A] transition hover:bg-[#F7F1E1] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
       >
         {busy ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}
         Export
@@ -492,7 +550,10 @@ function safeDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptio
    Rules: the last day can't be before the first (tapping an earlier day
    simply restarts the range there), a range is at most about 12 months, and
    days after today are unavailable, since reports only look backwards.
-   Quick picks sit on top for ranges the tabs don't already cover. */
+   Quick picks sit on top for ranges the tabs don't already cover.
+   It is a dialog: it names itself for screen readers, moves focus inside when
+   it opens, keeps Tab inside it, closes on Escape, and returns focus to the
+   button that opened it. */
 function RangePicker({
   from, to, onChange, open, onOpenChange,
 }: {
@@ -501,6 +562,9 @@ function RangePicker({
 }) {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(false);
   const todayIso = clinicToday();
   const start = new Date(`${from || todayIso}T00:00:00`);
   const [view, setView] = useState({ y: start.getFullYear(), m: start.getMonth() });
@@ -514,6 +578,30 @@ function RangePicker({
   const shift = (n: number) =>
     setView((v) => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
   const close = () => { setAnchor(null); setHover(null); onOpenChange(false); };
+
+  /* Focus goes into the dialog when it opens and back to the trigger when it closes. */
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      panelRef.current?.querySelector<HTMLElement>("button")?.focus();
+    } else if (wasOpen.current) {
+      wasOpen.current = false;
+      triggerRef.current?.focus();
+    }
+  }, [open]);
+
+  /* Escape closes; Tab and Shift+Tab loop inside the dialog instead of
+     reaching the page behind it. */
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); close(); return; }
+    if (e.key !== "Tab") return;
+    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? []);
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
 
   /* A day can't be picked if it is in the future, or if it would make the
      range longer than the limit. */
@@ -547,23 +635,33 @@ function RangePicker({
   return (
     <div className="relative shrink-0">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => onOpenChange(!open)}
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Date range"
-        className={`relative flex h-10 min-w-[225px] items-center rounded-[10px] border border-[hsl(var(--input))] bg-white pl-3 pr-9 text-left text-[14px] font-semibold transition hover:border-[hsl(var(--accent))] ${FOCUS_RING}`}
+        className={`relative flex h-11 min-w-[225px] items-center rounded-lg border border-[#D9CBA0] bg-white pl-3.5 pr-9 text-left text-[15px] font-semibold text-[#12264F] transition hover:border-[#14295A] ${FOCUS_RING}`}
       >
         {label}
         <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={close}
+          onKeyDown={onDialogKeyDown}
+        >
           <div
+            ref={panelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="range-picker-title"
             onClick={(ev) => ev.stopPropagation()}
             className="max-h-[94vh] w-[400px] max-w-full overflow-y-auto rounded-[28px] border border-[hsl(var(--card-border))] bg-[hsl(var(--background))] p-5 shadow-[0_24px_60px_-20px_rgb(5_31_66/.55)]"
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-[22px] font-bold leading-7 tracking-[-.02em]">Select dates</h3>
+              <h3 id="range-picker-title" className="text-[22px] font-bold leading-7 tracking-[-.02em]">Select dates</h3>
               <button type="button" onClick={close} className={`flex h-12 items-center rounded-full px-3 text-[15px] font-bold text-[hsl(var(--primary))] ${FOCUS_RING}`}>Close</button>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -631,43 +729,43 @@ function RangePicker({
   );
 }
 
-/* One cell of the summary strip. `warn` turns the number and caption amber
-   (cost prices missing, so the figure isn't a true profit yet). `delta` is
-   the change line against the previous period. The strip supplies the
-   hairline dividers between cells. */
+/* One figure card, the same as the Dashboard's: a label with an icon, a big
+   value and a caption. `warn` turns the number and caption amber (cost prices
+   missing, so the figure isn't a true profit yet). `delta` is the change line
+   against the previous period. */
+/* Headline figure, as on Billing: label with an icon top right, serif value, delta chip. */
 function StatCard({
-  label, value, caption, warn, delta,
+  label, value, caption, warn, delta, icon: Icon,
 }: {
-  label: string; value: string; caption: string; warn?: boolean; delta?: Delta | null;
+  label: string; value: string; caption: string; icon: LucideIcon; warn?: boolean; delta?: Delta | null;
 }) {
   const chip =
-    delta?.dir === "up" ? "bg-[hsl(152_45%_92%)] text-[hsl(152_55%_26%)]"
-      : delta?.dir === "down" ? "bg-[hsl(15_72%_92%)] text-[hsl(15_60%_36%)]"
-      : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]";
+    delta?.dir === "up" ? "bg-[#DFF0E6] text-[#1F5F3C]"
+      : delta?.dir === "down" ? "bg-[#F8DCDC] text-[#8A2424]"
+      : "bg-[#EEF5F2] text-[#4F6470]";
   const arrow = delta?.dir === "up" ? "▲" : delta?.dir === "down" ? "▼" : "";
   return (
-    <div className="block min-w-0 bg-white px-5 py-5 text-left sm:px-6">
-      <span className="block break-words text-[13px] font-semibold leading-snug text-[hsl(var(--muted-foreground))]">{label}</span>
-      <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className={`block min-w-0 break-words text-[28px] font-extrabold leading-[1.1] tracking-[-.02em] tabular-nums ${
-          warn ? "text-[hsl(40_55%_30%)]" : "text-[hsl(var(--foreground))]"
-        }`}>
-          {value}
+    <div className="flex min-w-0 flex-col rounded-2xl border border-[#D6E0DD] bg-white px-5 py-5 shadow-[0_1px_2px_rgb(5_31_58/.05),0_10px_28px_-22px_rgb(5_31_58/.35)]">
+      <span className="flex items-start justify-between gap-2 text-[13px] text-[#4F6470]">
+        <span className="min-w-0 break-words leading-snug">{label}</span>
+        <Icon size={16} aria-hidden="true" className="shrink-0 text-[#4F6470]/70" />
+      </span>
+      <span
+        className={`mt-3 block min-w-0 break-words text-[28px] font-bold leading-[1.1] tracking-[-.02em] tabular-nums ${warn ? "text-[#6B4710]" : "text-[#061D3A]"}`}
+      >
+        {value}
+      </span>
+      {delta && (
+        <span
+          title={`${delta.text}. The dates are under the period tabs.`}
+          className={`mt-2.5 inline-flex w-fit max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-bold ${chip}`}
+        >
+          {arrow && <span aria-hidden="true">{arrow}</span>}
+          <span className="min-w-0 break-words">{delta.short}</span>
+          <span className="sr-only"> {delta.text}</span>
         </span>
-        {delta && (
-          <span
-            title={`${delta.text}. The dates are under the period tabs.`}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${chip}`}
-          >
-            {arrow && <span aria-hidden="true">{arrow}</span>}
-            {delta.short}
-            <span className="sr-only"> {delta.text}</span>
-          </span>
-        )}
-      </div>
-      <span className={`mt-0.5 block break-words text-[12.5px] leading-snug ${
-        warn ? "text-[hsl(40_55%_30%)]" : "text-[hsl(var(--muted-foreground))]"
-      }`}>
+      )}
+      <span className={`mt-2 block break-words text-[12.5px] leading-snug ${warn ? "text-[#6B4710]" : "text-[#4F6470]"}`}>
         {caption || "\u00A0"}
       </span>
     </div>
@@ -677,8 +775,8 @@ function StatCard({
 function CardHeader({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="mb-4">
-      <h2 className="text-[17px] font-extrabold leading-6">{title}</h2>
-      <p className="text-[13px] text-[hsl(var(--muted-foreground))]">{subtitle}</p>
+      <h2 className="text-[12px] font-bold uppercase tracking-[.08em] text-[#0D4F56]">{title}</h2>
+      <p className="mt-0.5 text-[13px] text-[#4F6470]">{subtitle}</p>
     </div>
   );
 }
@@ -701,6 +799,126 @@ function CardError({ what }: { what: string }) {
   );
 }
 
+/* ── Revenue trend: a smooth wave of revenue over the period, with the
+   previous period as a dashed line. Plain SVG, no chart library. ── */
+const TREND_BLUE = "#3D8FDB";
+const TREND_FILL = "#7CB9F0";
+
+/* Rounds up to 1, 2, 5 or 10 times a power of ten, for tidy gridlines. */
+function niceMax(v: number) {
+  if (v <= 0) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const n = v / p;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
+}
+const moneyTick = (v: number) => (v >= 1000 ? `₱${+(v / 1000).toFixed(1)}k` : `₱${v}`);
+
+function TrendChart({
+  labels, current, previous, unit,
+}: { labels: string[]; current: number[]; previous?: number[]; unit: string }) {
+  const n = current.length;
+  const all = [...current, ...(previous ?? [])];
+  const step = niceMax(Math.max(...all, 0) / 4);
+  const yMax = Math.max(step, Math.ceil(Math.max(...all, 0) / step) * step);
+  const ticks: number[] = [];
+  for (let v = 0; v <= yMax + 0.001; v += step) ticks.push(v);
+
+  const L = 60, R = 780, TOP = 40, BASE = 180;
+  const x = (i: number) => 70 + (i * 700) / (n - 1);
+  const y = (v: number) => BASE - (v / yMax) * (BASE - TOP);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  const clampY = (v: number) => Math.min(BASE, Math.max(TOP, v));
+  /* A smooth curve through the points (Catmull-Rom turned into Béziers). */
+  const curve = (vals: number[]) => {
+    const p = vals.map((v, i) => [x(i), y(v)] as const);
+    let d = `M${r1(p[0][0])},${r1(p[0][1])}`;
+    for (let i = 0; i < p.length - 1; i++) {
+      const p0 = p[Math.max(i - 1, 0)], p1 = p[i], p2 = p[i + 1], p3 = p[Math.min(i + 2, p.length - 1)];
+      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)},${r1(clampY(p1[1] + (p2[1] - p0[1]) / 6))}`
+        + ` ${r1(p2[0] - (p3[0] - p1[0]) / 6)},${r1(clampY(p2[1] - (p3[1] - p1[1]) / 6))}`
+        + ` ${r1(p2[0])},${r1(p2[1])}`;
+    }
+    return d;
+  };
+
+  const peak = current.indexOf(Math.max(...current));
+  const px = x(peak), py = y(current[peak]);
+  const tipW = 140;
+  const tipX = Math.min(Math.max(px - tipW / 2, 8), 792 - tipW);
+  const skip = Math.ceil(n / 8);
+
+  return (
+    <svg
+      viewBox="0 0 800 214"
+      width="100%"
+      role="img"
+      aria-label={`Revenue by ${unit}. Highest: ${labels[peak]}, ${peso(current[peak])}.`}
+    >
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={L} x2={R} y1={y(t)} y2={y(t)} stroke={t === 0 ? "#CFC6AE" : "#EFE7D2"} />
+          <text x={L - 10} y={y(t) + 4} textAnchor="end" fontSize="12" fill="#5F6B7D">{moneyTick(t)}</text>
+        </g>
+      ))}
+      <path d={`${curve(current)} L${x(n - 1)},${BASE} L${x(0)},${BASE} Z`} fill={TREND_FILL} fillOpacity=".3" />
+      {previous && previous.length === n && (
+        <path d={curve(previous)} fill="none" stroke="#9AA3B2" strokeWidth="2" strokeDasharray="5 5" />
+      )}
+      <path d={curve(current)} fill="none" stroke={TREND_BLUE} strokeWidth="3" strokeLinecap="round" />
+      {current[peak] > 0 && (
+        <g>
+          <line x1={px} x2={px} y1={py} y2={BASE} stroke="#B8913A" strokeWidth="1.5" strokeDasharray="3 3" />
+          <circle cx={px} cy={py} r="6" fill="#B8913A" stroke="#fff" strokeWidth="2" />
+          <rect x={tipX} y={py - 40} width={tipW} height="28" rx="8" fill="#12264F" />
+          <text x={tipX + tipW / 2} y={py - 21} textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">
+            {labels[peak]} · {peso(current[peak])}
+          </text>
+        </g>
+      )}
+      {labels.map((l, i) =>
+        i % skip === 0 ? (
+          <text key={i} x={x(i)} y="204" textAnchor="middle" fontSize="12" fill="#5F6B7D">{l}</text>
+        ) : null
+      )}
+    </svg>
+  );
+}
+
+/* Share of Pet Essentials sales by category, as a donut. A donut suits this
+   because the categories are parts of one whole (the Product sales total). */
+const DONUT_C = 2 * Math.PI * 52;
+function CategoryDonut({ entries, total }: { entries: [string, number][]; total: number }) {
+  const shares = sharePercents(entries.map(([, v]) => v));
+  let cum = 0;
+  return (
+    <svg
+      viewBox="0 0 140 140"
+      width="150"
+      height="150"
+      className="shrink-0"
+      role="img"
+      aria-label={`Share of Pet Essentials sales by category: ${entries.map(([c], i) => `${c} ${shares[i]} percent`).join(", ")}`}
+    >
+      <g fill="none" strokeWidth="22" transform="rotate(-90 70 70)">
+        {entries.map(([cat, amt]) => {
+          const len = (amt / total) * DONUT_C;
+          const offset = -cum;
+          cum += len;
+          return (
+            <circle
+              key={cat}
+              cx="70" cy="70" r="52"
+              style={{ stroke: categoryColor(cat) }}
+              strokeDasharray={`${len} ${DONUT_C}`}
+              strokeDashoffset={offset}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+}
+
 const TOP_PRODUCTS_PAGE_SIZE = 5;
 const SERVICES_PAGE_SIZE = 5;
 
@@ -713,14 +931,20 @@ export default function Reports() {
   const [customTo, setCustomTo] = useState(toISO(today));
   const [productPage, setProductPage] = useState(1);
   const [servicePage, setServicePage] = useState(1);
+  const [serviceSort, setServiceSort] = useState<"revenue" | "count">("revenue");
+  const [showNote, setShowNote] = useState(false);
   const [exporting, setExporting] = useState<null | "pdf" | "excel">(null);
   const fullName = useAdminStore((s) => [s.title, s.fullName].filter(Boolean).join(" "));
+  // Changes at midnight, which makes the tabs below work out their dates again.
+  const clinicDay = useClinicToday();
 
   const { startDate, endDate } = useMemo(() => {
     if (range === "Custom") return { startDate: customFrom, endDate: customTo };
     const r = RANGES[range]();
     return { startDate: r.from, endDate: r.to };
-  }, [range, customFrom, customTo]);
+    // clinicDay is not read here, but a new day must re-run the tab's dates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, customFrom, customTo, clinicDay]);
 
   /* The period just before this one, the same number of days long, for the
      "vs previous period" line on each card. */
@@ -729,37 +953,71 @@ export default function Reports() {
   const prevStart = addDays(prevEnd, -(dayCount - 1));
   // Still open: the range includes today, so the numbers aren't final yet.
   const stillOpen = endDate >= clinicToday();
+  /* Change chips and the previous-period line only for periods long enough to
+     compare. On a single day or one week a slow morning reads as a crash. */
+  const canCompare = dayCount >= 14;
 
-  const { data: headline, isLoading, isError: headlineError } = useQuery({
+  /* The trend chart plots one point per day for short periods, per week for
+     up to about four months, and per 30 days beyond that. */
+  const blockDays = dayCount <= 14 ? 1 : dayCount <= 120 ? 7 : 30;
+
+  const { data: headline, isLoading, isError: headlineError, refetch: refetchHeadline } = useQuery({
     queryKey: ["report-headline", startDate, endDate],
     queryFn: () => fetchHeadline(startDate, endDate),
   });
   const { data: previous } = useQuery({
     queryKey: ["report-headline", prevStart, prevEnd],
     queryFn: () => fetchHeadline(prevStart, prevEnd),
+    enabled: canCompare,
   });
-  const { data: categoryEntries = [], isLoading: categoryLoading, isError: categoryError } = useQuery({
-    queryKey: ["report-category", startDate, endDate],
-    queryFn: () => fetchCategorySales(startDate, endDate),
+  const { data: trend = [], isLoading: trendLoading, isError: trendError, refetch: refetchTrend } = useQuery({
+    queryKey: ["report-trend", startDate, endDate, blockDays],
+    queryFn: () => fetchRevenueTrend(startDate, endDate, blockDays),
   });
-  const { data: topProducts = [], isLoading: topLoading, isError: topError } = useQuery({
+  const { data: topProducts = [], isLoading: topLoading, isError: topError, refetch: refetchTop } = useQuery({
     queryKey: ["report-top-products", startDate, endDate],
     queryFn: () => fetchTopProducts(startDate, endDate),
   });
 
-  const { data: serviceRows = [], isLoading: serviceLoading, isError: serviceError } = useQuery({
+  const { data: serviceRows = [], isLoading: serviceLoading, isError: serviceError, refetch: refetchServices } = useQuery({
     queryKey: ["report-services", startDate, endDate],
     queryFn: () => fetchServiceRevenue(startDate, endDate),
+  });
+  const { data: prevServiceRows, isSuccess: prevServicesReady } = useQuery({
+    queryKey: ["report-services", prevStart, prevEnd],
+    queryFn: () => fetchServiceRevenue(prevStart, prevEnd),
+    enabled: canCompare,
   });
   const serviceTotal = serviceRows.reduce((s, r) => s + r.revenue, 0);
   const serviceShares = sharePercents(serviceRows.map((r) => r.revenue));
 
+  /* Each service's share of revenue, colour and previous-period revenue, by
+     name, so they stay right when the list is re-sorted. serviceRows is
+     already in revenue order, so a service's place there sets its colour. */
+  const serviceInfo = useMemo(() => {
+    const prev = new Map((prevServiceRows ?? []).map((r) => [r.name, r.revenue]));
+    return new Map(serviceRows.map((r, i) => [r.name, {
+      share: serviceShares[i],
+      color: SERVICE_COLORS[i % SERVICE_COLORS.length],
+      previous: prev.get(r.name),
+    }]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serviceRows, prevServiceRows]);
+
+  const serviceSorted = useMemo(
+    () => serviceSort === "revenue"
+      ? serviceRows
+      : [...serviceRows].sort((a, b) => b.count - a.count || b.revenue - a.revenue),
+    [serviceRows, serviceSort]
+  );
+  const serviceMetric = (r: { revenue: number; count: number }) => (serviceSort === "revenue" ? r.revenue : r.count);
+  const serviceMax = Math.max(...serviceRows.map(serviceMetric), 0) || 1;
+
   /* Revenue by service is paged like Most purchased. The shares and the
-     Total above are worked out from every service, so they stay correct
-     on every page. */
-  const serviceTotalPages = Math.max(1, Math.ceil(serviceRows.length / SERVICES_PAGE_SIZE));
+     Total are worked out from every service, so they stay correct on every page. */
+  const serviceTotalPages = Math.max(1, Math.ceil(serviceSorted.length / SERVICES_PAGE_SIZE));
   const serviceCurrentPage = Math.min(servicePage, serviceTotalPages);
-  const serviceRowsPage = serviceRows.slice(
+  const serviceRowsPage = serviceSorted.slice(
     (serviceCurrentPage - 1) * SERVICES_PAGE_SIZE,
     serviceCurrentPage * SERVICES_PAGE_SIZE
   );
@@ -771,17 +1029,30 @@ export default function Reports() {
     productCurrentPage * TOP_PRODUCTS_PAGE_SIZE
   );
 
-  const categoryTotal = categoryEntries.reduce((s, [, v]) => s + v, 0);
-  const shares = sharePercents(categoryEntries.map(([, v]) => v));
 
-  /* Change chips only for periods long enough to compare. On a single day or
-     one week a slow morning reads as a crash, so they stay hidden there. */
-  const canCompare = dayCount >= 14;
+  const trendLabels = useMemo(
+    () => trend.map((_, i) =>
+      new Date(`${addDays(startDate, i * blockDays)}T00:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    ),
+    [trend, startDate, blockDays]
+  );
+  const trendHasRevenue = trend.some((v) => v > 0);
+
+  /* Any of the five loads failing shows one notice with one Try again button
+     that reloads only the ones that failed. */
+  const anyError = headlineError || topError || serviceError || trendError;
+  const retryFailed = () => {
+    if (headlineError) refetchHeadline();
+    if (topError) refetchTop();
+    if (serviceError) refetchServices();
+    if (trendError) refetchTrend();
+  };
+
   const dataReady = !isLoading && !headlineError && !!headline && canCompare;
-  const totalIncomeNow = (headline?.serviceRevenue ?? 0) + (headline?.productSales ?? 0);
+  const totalRevenueNow = (headline?.serviceRevenue ?? 0) + (headline?.productSales ?? 0);
   const totalDelta =
     dataReady && previous
-      ? compare(totalIncomeNow, previous.serviceRevenue + previous.productSales)
+      ? compare(totalRevenueNow, previous.serviceRevenue + previous.productSales)
       : null;
   const revenueDelta = dataReady && previous ? compare(headline!.serviceRevenue, previous.serviceRevenue) : null;
   const salesDelta = dataReady && previous ? compare(headline!.productSales, previous.productSales) : null;
@@ -796,10 +1067,9 @@ export default function Reports() {
     `PHP ${Number(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const noCostNote = (headline?.productSales ?? 0) > 0 && !headline?.hasCostData;
 
-  // The exports also use the category breakdown, so wait for it too.
   const exportBlocked =
     isLoading || headlineError || !headline ||
-    categoryLoading || categoryError || exporting !== null;
+    exporting !== null;
   const generatedOn = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
   const exportPDF = async () => {
@@ -848,16 +1118,16 @@ export default function Reports() {
 
       // Four headline figures
       const y0 = 58;
-      const totalIncome = headline.serviceRevenue + headline.productSales;
+      const totalRevenue = headline.serviceRevenue + headline.productSales;
       const stats: [string, string, string][] = [
-        ["SERVICES REVENUE", phpMoney(headline.serviceRevenue), "Payments received"],
+        ["SERVICE REVENUE", phpMoney(headline.serviceRevenue), "Payments received"],
         ["PRODUCT SALES", phpMoney(headline.productSales), `Pet Essentials - ${headline.salesCount} sale${headline.salesCount === 1 ? "" : "s"}`],
         [
           "GROSS PROFIT",
           headline.hasCostData ? phpMoney(headline.grossProfit) : "Not entered",
           headline.hasCostData ? `${headline.margin}% margin on retail` : "Cost prices missing",
         ],
-        ["TOTAL INCOME", phpMoney(totalIncome), "Services + products"],
+        ["TOTAL REVENUE", phpMoney(totalRevenue), "Services + products"],
       ];
       doc.setDrawColor(...TEAL); doc.setLineWidth(0.8); doc.line(M, y0, W - M, y0);
       const colW = CW / 4;
@@ -929,34 +1199,6 @@ export default function Reports() {
         didParseCell: (d: any) => {
           if (d.section === "head" && d.column.index > 0) d.cell.styles.halign = "right";
           totalRow(serviceRows.length > 0)(d);
-        },
-      });
-      after();
-
-      // Income by category, with a share bar
-      label("Pet Essentials sales by category");
-      const catCount = categoryEntries.length;
-      autoTable(doc, {
-        ...base,
-        startY: y,
-        head: [["CATEGORY", "AMOUNT", "SHARE", ""]],
-        body: catCount > 0
-          ? [...categoryEntries.map(([cat, amt], i) => [cat, phpMoney(amt), `${shares[i]}%`, ""]),
-             ["Total", phpMoney(categoryTotal), "100%", ""]]
-          : [["No revenue recorded in this period", "", "", ""]],
-        columnStyles: {
-          1: { cellWidth: 40, halign: "right" }, 2: { cellWidth: 22, halign: "right" }, 3: { cellWidth: 45 },
-        },
-        didParseCell: (d: any) => {
-          if (d.section === "head" && (d.column.index === 1 || d.column.index === 2)) d.cell.styles.halign = "right";
-          totalRow(catCount > 0)(d);
-        },
-        didDrawCell: (d: any) => {
-          if (d.section !== "body" || d.column.index !== 3 || d.row.index >= catCount) return;
-          const frac = categoryTotal > 0 ? categoryEntries[d.row.index][1] / categoryTotal : 0;
-          const bx = d.cell.x + 3, bw = d.cell.width - 6, by = d.cell.y + d.cell.height / 2 - 1;
-          doc.setFillColor(236, 234, 227); doc.rect(bx, by, bw, 2, "F");
-          doc.setFillColor(...hexToRgb(categoryColor(categoryEntries[d.row.index][0]))); doc.rect(bx, by, Math.max(bw * frac, 0.6), 2, "F");
         },
       });
       after();
@@ -1063,7 +1305,7 @@ export default function Reports() {
 
       // ── Summary ──
       // Row order after the "Figure" header: 0 service revenue, 1 product sales,
-      // 2 total income, 3 number of sales, 4 cost of goods, 5 gross profit, 6 margin.
+      // 2 total revenue, 3 number of sales, 4 cost of goods, 5 gross profit, 6 margin.
       const summaryRows: (string | number)[][] = [
         [clinicName],
         ["Clinic report"],
@@ -1074,7 +1316,7 @@ export default function Reports() {
         ["Figure", "Amount"],
         ["Service revenue (payments received)", Number(headline.serviceRevenue.toFixed(2))],
         ["Product sales (Pet Essentials)", Number(headline.productSales.toFixed(2))],
-        ["Total income (services + products)", Number((headline.serviceRevenue + headline.productSales).toFixed(2))],
+        ["Total revenue (services + products)", Number((headline.serviceRevenue + headline.productSales).toFixed(2))],
         ["Number of product sales", headline.salesCount],
         ["Cost of goods sold", headline.hasCostData ? Number(headline.productCost.toFixed(2)) : "Not entered"],
         ["Gross profit on retail", headline.hasCostData ? Number(headline.grossProfit.toFixed(2)) : "Not available"],
@@ -1146,31 +1388,11 @@ export default function Reports() {
       freezeTop(serviceSheet);
       XLSX.utils.book_append_sheet(book, serviceSheet, "Services");
 
-      // ── Revenue by category: the on-screen category table as real rows ──
-      const categoryRows: (string | number)[][] = [
-        ["Category", "Revenue", "Share (%)"],
-        ...(categoryEntries.length > 0
-          ? [
-              ...categoryEntries.map(([cat, amt], i) => [cat, Number(amt.toFixed(2)), shares[i]]),
-              ["TOTAL", Number(categoryTotal.toFixed(2)), 100],
-            ]
-          : [["No revenue recorded in this period", "", ""]]),
-      ];
-      const categorySheet = XLSX.utils.aoa_to_sheet(categoryRows);
-      categorySheet["!cols"] = [{ wch: 28 }, { wch: 16 }, { wch: 11 }];
-      for (let r = 1; r < categoryRows.length; r++) {
-        setFmt(categorySheet, r, 1, MONEY);
-        setFmt(categorySheet, r, 2, '0"%"');
-      }
-      styleTable(categorySheet, 0, categoryRows.length - 1, 3, [1, 2], categoryEntries.length > 0);
-      freezeTop(categorySheet);
-      XLSX.utils.book_append_sheet(book, categorySheet, "Revenue by category");
-
       // ── Invoices: one row per invoice paid in the period ──
       const hasInvoices = invoiceRows.length > 0;
       const invoiceTotal = invoiceRows.reduce((t, r) => t + r.total, 0);
       const invoiceSheetRows: (string | number)[][] = [
-        ["Invoice", "Date paid", "Time paid", "Patient", "Owner", "Service", "Staff", "Total paid"],
+        ["Invoice", "Date paid", "Time paid", "Pet", "Owner", "Service", "Attending staff", "Total paid"],
         ...(hasInvoices
           ? [
               ...invoiceRows.map((r) => [
@@ -1220,82 +1442,109 @@ export default function Reports() {
   };
 
   const cardsLoading = isLoading || headlineError;
+  /* Product sales were sold but no cost price is entered anywhere, so there is
+     no true profit to show. The card says so instead of repeating the sales
+     figure as if it were profit. */
+  const profitNotEntered = !cardsLoading && (headline?.productSales ?? 0) > 0 && !headline?.hasCostData;
   const subtitle = `${fmtDisplay(startDate)}${startDate !== endDate ? ` – ${fmtDisplay(endDate)}` : ""}`;
 
-  return (
-    <AdminLayout title="Reports" subtitle={subtitle}>
-      <div className={PAGE_WRAP}>
-        {/* ── Four figures in one strip. Services and Pet Essentials are kept
-            apart, and Total income adds them, so no cell reads as the whole
-            clinic when it isn't. Matches the PDF and Excel Summary. The 1px
-            gap on the border-coloured background draws the dividers. ── */}
-        <div className="grid gap-px border-b border-[hsl(var(--border))] bg-[hsl(var(--border))] sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            label="Total income"
-            value={cardsLoading ? "—" : peso(totalIncomeNow)}
-            caption="Services + Pet Essentials"
-            delta={totalDelta}
-          />
-          <StatCard
-            label="Service revenue"
-            value={cardsLoading ? "—" : peso(headline?.serviceRevenue ?? 0)}
-            caption="Payments received for services"
-            delta={revenueDelta}
-          />
-          <StatCard
-            label="Product sales"
-            value={cardsLoading ? "—" : peso(headline?.productSales ?? 0)}
-            caption={cardsLoading ? "" : `Pet Essentials · ${headline?.salesCount ?? 0} sale${headline?.salesCount === 1 ? "" : "s"}`}
-            delta={salesDelta}
-          />
-          <StatCard
-            label="Gross profit"
-            value={cardsLoading ? "—" : peso(headline?.grossProfit ?? 0)}
-            caption={
-              cardsLoading ? ""
-                : !headline?.productSales ? "No product sales in range"
-                : headline?.hasCostData && !headline.missingCost ? `${headline.margin}% margin on retail`
-                : headline?.hasCostData ? `${headline.missingCost} sold product${headline.missingCost === 1 ? "" : "s"} missing a cost price`
-                : "Cost prices not entered yet — figure equals sales"
-            }
-            warn={!cardsLoading && (headline?.productSales ?? 0) > 0 && (!headline?.hasCostData || (headline?.missingCost ?? 0) > 0)}
-            delta={profitDelta}
-          />
-        </div>
+  /* Day chart: the tallest day sets the scale, and the best day is gold. */
+  const dayMax = Math.max(...trend, 0) || 1;
+  const dayBest = trend.length > 0 ? trend.indexOf(Math.max(...trend)) : -1;
+  const dayAxis = [1, 0.75, 0.5, 0.25, 0].map((f) => peso(Math.round(dayMax * f)));
+  const bestUnit = blockDays === 1 ? "day" : blockDays === 7 ? "week" : "30-day period";
+  const dayUnit = blockDays === 1 ? "each day" : blockDays === 7 ? "each week" : "each 30 days";
 
-        {/* ── Date range, period tabs and Export, in one full-width row ── */}
-        <div className={`${CARD} space-y-2 px-5 py-3 sm:px-6`}>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-            {/* The dates behind the chosen tab, first in the row, before Today. */}
-            <span className="shrink-0 whitespace-nowrap text-[15px] font-bold text-[hsl(var(--foreground))]">
-              {subtitle}
-            </span>
-            <div
-              role="group"
-              aria-label="Report period"
-              className={SEG_TRACK}
-            >
-              {[...Object.keys(RANGES), "Custom"].map((r) => {
-                const active = range === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => {
-                      setRange(r);
-                      setProductPage(1);
-                      setServicePage(1);
-                      if (r === "Custom") setRangeOpen(true);
-                    }}
-                    aria-pressed={active}
-                    className={segTab(active)}
-                  >
-                    {r}
-                  </button>
-                );
-              })}
+  const SEG = "inline-flex max-w-full flex-wrap rounded-xl bg-[#EEF3F1] p-1";
+  const segBtn = (on: boolean) =>
+    `h-10 whitespace-nowrap rounded-lg px-4 text-[14px] font-semibold transition ${on ? "bg-[#061D3A] text-white" : "text-[#4F6470] hover:text-[#061D3A]"} ${FOCUS_RING}`;
+  const sortChip = (on: boolean) =>
+    `h-8 whitespace-nowrap rounded-lg px-3 text-[12.5px] font-semibold transition ${on ? "bg-[#061D3A] text-white" : "text-[#4F6470] hover:text-[#061D3A]"} ${FOCUS_RING}`;
+  const pagerBtn = `h-8 rounded-lg border border-[#D6E0DD] bg-white px-3 text-[13px] font-semibold text-[#061D3A] transition hover:bg-[#EEF5F2] disabled:opacity-40 ${FOCUS_RING}`;
+
+  return (
+    <AdminLayout bare>
+      <div className="min-h-[calc(100dvh-52px)] bg-[linear-gradient(135deg,#fff_0%,#d3ece8_48%,#f6e7c1_100%)] text-[#142231] lg:min-h-dvh">
+        <div className="w-full px-5 pb-10 pt-8 sm:px-8 lg:px-10">
+
+          {/* ── Header: title, with the bell at the top right as on Billing ── */}
+          <header className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 style={SERIF} className="text-[34px] font-bold leading-tight tracking-[-.01em] text-[#061D3A]">Reports</h1>
+              <p className="mt-1 text-[15px] text-[#4F6470]">Revenue, services and Pet Essentials</p>
             </div>
-            {range === "Custom" && (
+            {/* Desktop only. Phones have the bell in the slim top bar. */}
+            <div className="hidden shrink-0 lg:block">
+              <NotificationBell />
+            </div>
+          </header>
+
+          {/* ── Headline figures ── */}
+          <section aria-label="Key figures" className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard
+              icon={Wallet}
+              label="Total revenue"
+              value={cardsLoading ? "—" : peso(totalRevenueNow)}
+              caption="Services + Pet Essentials"
+              delta={totalDelta}
+            />
+            <StatCard
+              icon={CreditCard}
+              label="Service revenue"
+              value={cardsLoading ? "—" : peso(headline?.serviceRevenue ?? 0)}
+              caption="Payments received for services"
+              delta={revenueDelta}
+            />
+            <StatCard
+              icon={Package}
+              label="Product sales"
+              value={cardsLoading ? "—" : peso(headline?.productSales ?? 0)}
+              caption={cardsLoading ? "" : `Pet Essentials · ${headline?.salesCount ?? 0} sale${headline?.salesCount === 1 ? "" : "s"}`}
+              delta={salesDelta}
+            />
+            <StatCard
+              icon={TrendingUp}
+              label="Gross profit"
+              value={cardsLoading ? "—" : profitNotEntered ? "Not entered" : peso(headline?.grossProfit ?? 0)}
+              caption={
+                cardsLoading ? ""
+                  : !headline?.productSales ? "No product sales in range"
+                  : profitNotEntered ? "Cost prices haven't been entered yet"
+                  : headline?.hasCostData && !headline.missingCost ? `${headline.margin}% margin on retail`
+                  : `${headline?.missingCost ?? 0} sold product${headline?.missingCost === 1 ? "" : "s"} missing a cost price`
+              }
+              warn={!cardsLoading && (headline?.productSales ?? 0) > 0 && (!headline?.hasCostData || (headline?.missingCost ?? 0) > 0)}
+              delta={profitDelta}
+            />
+          </section>
+
+          {/* ── Period tabs, with Export on the right ── */}
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div role="group" aria-label="Report period" className={SEG}>
+              {[...Object.keys(RANGES), "Custom"].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={range === r}
+                  className={segBtn(range === r)}
+                  onClick={() => {
+                    setRange(r);
+                    setProductPage(1);
+                    setServicePage(1);
+                    if (r === "Custom") setRangeOpen(true);
+                  }}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <div className="ml-auto">
+              <ExportMenu onExcel={exportExcel} onPdf={exportPDF} disabled={exportBlocked} busy={exporting} />
+            </div>
+          </div>
+
+          {range === "Custom" && (
+            <div className="mt-3">
               <RangePicker
                 from={customFrom}
                 to={customTo}
@@ -1303,225 +1552,228 @@ export default function Reports() {
                 onOpenChange={setRangeOpen}
                 onChange={(a, b) => { setCustomFrom(a); setCustomTo(b); setProductPage(1); setServicePage(1); }}
               />
-            )}
-            <div className="ml-auto shrink-0">
-              <ExportMenu onExcel={exportExcel} onPdf={exportPDF} disabled={exportBlocked} busy={exporting} />
             </div>
-          </div>
+          )}
 
-          {/* How long the period is, what it is compared with, and whether it
-              is still open. The exports use the same dates, and their file
-              names include them. */}
-          <p className="text-[13px] leading-relaxed text-[hsl(var(--muted-foreground))]" aria-live="polite">
-            {dayCount} day{dayCount === 1 ? "" : "s"}
+          {/* The dates behind the chosen period, how long it is, and what it is compared with. */}
+          <p className="mt-3 text-[13px] leading-relaxed text-[#4F6470]" aria-live="polite">
+            <strong className="font-bold text-[#061D3A]">{subtitle}</strong>
+            {" · "}{dayCount} day{dayCount === 1 ? "" : "s"}
             {stillOpen && " · includes today, so it isn't final yet"}
             {canCompare && <>{" · compared with "}{fmtDisplay(prevStart)} – {fmtDisplay(prevEnd)}</>}
           </p>
-        </div>
 
-        {headlineError && (
-          <div className="flex items-start gap-3 border-b border-[hsl(15_72%_75%)] bg-[hsl(15_72%_95%)] px-5 py-3.5 sm:px-6">
-            <CreditCard size={16} className="mt-0.5 shrink-0 text-[hsl(15_60%_38%)]" />
-            <p className="text-xs leading-relaxed text-[hsl(15_60%_30%)]">
-              Couldn&apos;t load revenue and sales figures for this period — the dashes above mean the
-              data failed to load, not that nothing came in. Try again, or check the Supabase logs if
-              this keeps happening.
-            </p>
-          </div>
-        )}
-
-        {/* Two columns from 1024px up: Revenue by service on the left, Most
-            purchased and Revenue by category stacked on the right. No gap and
-            no items-start, so the columns stretch and the divider lines up. */}
-        <div className="grid lg:grid-cols-2">
-          {/* ── Revenue by service: what the clinic's work earned ── */}
-          <section className={`flex flex-col ${CARD} px-5 py-5 sm:px-6 lg:row-span-2 lg:border-r`}>
-            <CardHeader title="Revenue by service" subtitle="Which services bring in the most" />
-            {serviceError ? (
-              <CardError what="service revenue" />
-            ) : serviceLoading ? (
-              <CardLoading />
-            ) : serviceRows.length === 0 ? (
-              <p className="py-14 text-center text-sm text-[hsl(var(--muted-foreground))]">
-                No services billed in this period.
-              </p>
-            ) : (
-              <div>
-                <ul>
-                  {serviceRowsPage.map((r, i) => {
-                    // Shares were worked out over every service, so offset by the page.
-                    const share = serviceShares[(serviceCurrentPage - 1) * SERVICES_PAGE_SIZE + i];
-                    return (
-                      <li key={r.name} className="border-t border-[hsl(var(--border)/.7)] py-3">
-                        <div className="flex items-baseline justify-between gap-3">
-                            <span className="min-w-0 line-clamp-2 break-words text-[14px] font-bold leading-snug" title={r.name}>{r.name}</span>
-                          <span className="shrink-0 text-[14px] font-bold tabular-nums">{peso(r.revenue)}</span>
-                        </div>
-                        <div className="mt-2 h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]">
-                          <div className="h-full rounded-full bg-[hsl(var(--primary))]" style={{ width: `${share}%` }} />
-                        </div>
-                        <p className="mt-1 text-[12.5px] tabular-nums text-[hsl(var(--muted-foreground))]">
-                          Performed {r.count} time{r.count === 1 ? "" : "s"} · {share}% of services
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {serviceTotalPages > 1 && (
-                  <div className="mb-3 flex items-center justify-between border-t border-[hsl(var(--border)/.7)] pt-4">
-                    <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                      {serviceCurrentPage} / {serviceTotalPages}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        disabled={serviceCurrentPage === 1}
-                        onClick={() => setServicePage(serviceCurrentPage - 1)}
-                        className={PAGER_BTN}
-                      >
-                        Previous
-                      </button>
-                      <button
-                        disabled={serviceCurrentPage === serviceTotalPages}
-                        onClick={() => setServicePage(serviceCurrentPage + 1)}
-                        className={PAGER_BTN}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="flex items-baseline justify-between border-t-2 border-[hsl(var(--foreground))] pt-3.5 text-[14px] font-bold">
-                  <span>Total</span>
-                  <span className="tabular-nums">{peso(serviceTotal)}</span>
-                </div>
-                <p className="mt-3 text-[12px] leading-relaxed text-[hsl(var(--muted-foreground))]">{SERVICES_NOTE}</p>
-              </div>
-            )}
-          </section>
-
-          {/* ── Most purchased: top of the right column ── */}
-          <section className={`${CARD} px-5 py-5 sm:px-6`}>
-            <CardHeader title="Most purchased" subtitle="What to keep on the shelf, by units sold" />
-            {topError ? (
-              <CardError what="the most purchased products" />
-            ) : topLoading ? (
-              <CardLoading />
-            ) : topProducts.length === 0 ? (
-              <div className="py-14 text-center">
-                <Package className="mx-auto text-[hsl(var(--muted-foreground))]" />
-                <p className="mt-3 text-sm font-bold">No product sales in this range</p>
-                <p className="mx-auto mt-1 max-w-xs text-xs text-[hsl(var(--muted-foreground))]">
-                  Sales recorded in Pet Essentials appear here.
+          {anyError && (
+            <div
+              role="alert"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(15_72%_75%)] bg-[hsl(15_72%_95%)] px-5 py-3.5"
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <AlertTriangle size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[hsl(15_60%_38%)]" />
+                <p className="text-[14px] leading-relaxed text-[hsl(15_60%_30%)]">
+                  Some figures couldn&apos;t be loaded. A dash or an error in a card means the data didn&apos;t load, not that nothing came in.
+                  {headlineError && " Export is off until they load."}
                 </p>
               </div>
-            ) : (
-              <>
-                <ol className="divide-y divide-[hsl(var(--border)/.7)]">
-                  {topProductsPage.map((p: any, i: number) => {
-                    const max = topProducts[0].units || 1;
-                    const rank = (productCurrentPage - 1) * TOP_PRODUCTS_PAGE_SIZE + i + 1;
-                    const color = categoryColor(p.category || UNCATEGORISED);
-                    return (
-                      <li key={p.key} className="flex items-start gap-4 py-4 first:pt-0 last:pb-0">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#E8E8E4] text-[15px] font-bold text-[hsl(var(--foreground))]">
-                          {rank}
+              <button
+                type="button"
+                onClick={retryFailed}
+                className={`h-10 shrink-0 rounded-[10px] border-[1.5px] border-[#061D3A] bg-white px-5 text-[14px] font-bold text-[#061D3A] transition hover:bg-[#EEF5F2] ${FOCUS_RING}`}
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {/* ── Row 2: Sales by day (wide) and Top services ── */}
+          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <section className={PANEL} aria-labelledby="sales-day-title">
+              <div className="mb-4">
+                <h2 id="sales-day-title" className="text-[12px] font-bold uppercase tracking-[.08em] text-[#0D4F56]">Sales by day</h2>
+                <p className="mt-0.5 text-[13px] text-[#4F6470]">
+                  Services and Pet Essentials, {dayUnit}. Best {bestUnit} in gold.
+                </p>
+              </div>
+              {trendError ? (
+                <CardError what="sales by day" />
+              ) : trendLoading ? (
+                <CardLoading />
+              ) : trend.length < 2 ? (
+                <p className="py-14 text-center text-sm text-[#4F6470]">Choose a period of at least two days to see sales by day.</p>
+              ) : !trendHasRevenue ? (
+                <p className="py-14 text-center text-sm text-[#4F6470]">No sales recorded in this period.</p>
+              ) : (
+                <>
+                  <div
+                    role="img"
+                    aria-label="Bar chart of sales by day"
+                    className="relative flex h-[220px] gap-2 border-b border-[#D6E0DD] pl-[52px] sm:gap-2.5"
+                    style={{ backgroundImage: "repeating-linear-gradient(to top, #D6E0DD 0 1px, transparent 1px 25%)" }}
+                  >
+                    <div className="absolute inset-y-0 left-0 flex w-[44px] flex-col items-end justify-between text-[11px] tabular-nums text-[#4F6470]">
+                      {dayAxis.map((a, i) => <span key={i}>{a}</span>)}
+                    </div>
+                    {trend.map((v, i) => (
+                      <div key={i} className="flex h-full min-w-0 flex-1 flex-col items-center" title={`${trendLabels[i]}: ${peso(v)}`}>
+                        <span className="h-4 text-center text-[11px] font-bold tabular-nums text-[#061D3A]">
+                          {trend.length <= 10 && v > 0 ? peso(v) : ""}
                         </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-3">
-                            <p className="line-clamp-2 break-words text-[14px] font-bold leading-snug" title={p.name}>{p.name}</p>
-                            <span className="shrink-0 text-sm font-bold tabular-nums">
-                              {p.units}
-                              <span className="ml-1 text-xs font-normal text-[hsl(var(--muted-foreground))]">
-                                {p.units === 1 ? "unit" : "units"}
-                              </span>
-                            </span>
+                        <div className="flex min-h-0 w-full flex-1 items-end justify-center">
+                          <div
+                            className="w-full max-w-[54px] rounded-t-lg rounded-b-[3px]"
+                            style={{
+                              height: `${v > 0 ? Math.max((v / dayMax) * 100, 3) : 0}%`,
+                              backgroundColor: i === dayBest && v > 0 ? "#DCAE45" : "#0D4F56",
+                            }}
+                          />
+                        </div>
+                        <span className="h-5 truncate pt-1 text-[12px] text-[#4F6470]">{trendLabels[i]}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-[#4F6470]">
+                    <span className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#0D4F56]" />Sales</span>
+                    <span className="flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px] bg-[#DCAE45]" />Best {bestUnit}</span>
+                  </div>
+                </>
+              )}
+            </section>
+
+            <section className={`flex flex-col ${PANEL}`} aria-labelledby="services-title">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 id="services-title" className="text-[12px] font-bold uppercase tracking-[.08em] text-[#0D4F56]">Top services</h2>
+                  <p className="mt-0.5 text-[13px] text-[#4F6470]">Which services bring in the most</p>
+                </div>
+              </div>
+              {serviceError ? (
+                <CardError what="top services" />
+              ) : serviceLoading ? (
+                <CardLoading />
+              ) : serviceRows.length === 0 ? (
+                <p className="py-14 text-center text-sm text-[#4F6470]">No services billed in this period.</p>
+              ) : (
+                <div className="flex flex-1 flex-col">
+                  <ul className="grid gap-3.5">
+                    {serviceRowsPage.map((r) => {
+                      const info = serviceInfo.get(r.name);
+                      const change = canCompare && prevServicesReady ? serviceChange(r.revenue, info?.previous) : null;
+                      return (
+                        <li key={r.name}>
+                          <div className="flex items-baseline justify-between gap-3 text-[14px] font-semibold">
+                            <span className="min-w-0 line-clamp-2 break-words" title={r.name}>{r.name}</span>
+                            <b className="shrink-0 tabular-nums">
+                              {peso(r.revenue)}
+                              {change && (
+                                <span className={`ml-2 text-[12px] font-bold ${change.cls}`}>
+                                  {change.text}
+                                  <span className="sr-only"> {change.sr}</span>
+                                </span>
+                              )}
+                            </b>
                           </div>
-                          <div className="mb-1.5 mt-2 h-2 overflow-hidden rounded-full bg-[hsl(var(--muted))]">
+                          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EEF5F2]">
                             <div
                               className="h-full rounded-full"
                               style={{
-                                width: `${(p.units / max) * 100}%`,
-                                backgroundColor: color,
+                                width: `${Math.max(2, (serviceMetric(r) / serviceMax) * 100)}%`,
+                                backgroundColor: info?.color ?? SERVICE_COLORS[0],
                               }}
                             />
                           </div>
-                          <p className="flex flex-wrap items-center gap-2 break-words text-[12.5px] leading-snug tabular-nums text-[hsl(var(--muted-foreground))]">
-                            <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} aria-hidden="true" />
-                            {p.category ? `${p.category} · ` : ""}{p.sales} sale{p.sales === 1 ? "" : "s"} · {peso(p.revenue)}
-                          </p>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-                {productTotalPages > 1 && (
-                  <div className="mt-5 flex items-center justify-between border-t border-[hsl(var(--border)/.7)] pt-4">
-                    <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                      {productCurrentPage} / {productTotalPages}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button
-                        disabled={productCurrentPage === 1}
-                        onClick={() => setProductPage(productCurrentPage - 1)}
-                        className={PAGER_BTN}
-                      >
-                        Previous
-                      </button>
-                      <button
-                        disabled={productCurrentPage === productTotalPages}
-                        onClick={() => setProductPage(productCurrentPage + 1)}
-                        className={PAGER_BTN}
-                      >
-                        Next
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-
-          {/* ── Revenue by category: product sales only ── */}
-          <section className={`flex flex-col ${CARD} px-5 py-5 sm:px-6`}>
-            <CardHeader title="Revenue by category" subtitle="Pet Essentials sales, by category" />
-            {categoryError ? (
-              <CardError what="category sales" />
-            ) : categoryLoading ? (
-              <CardLoading />
-            ) : categoryTotal === 0 ? (
-              <p className="py-14 text-center text-sm text-[hsl(var(--muted-foreground))]">
-                No product sales recorded in this period.
-              </p>
-            ) : (
-              <div>
-                <div className="min-w-0">
-                  <div className={`${LEGEND_GRID} pb-2.5 text-[12px] font-bold text-[hsl(var(--muted-foreground))]`}>
-                    <span />
-                    <span>Category</span>
-                    <span className="text-right">Share</span>
-                    <span className="text-right">Sales</span>
-                  </div>
-                  <ul>
-                    {categoryEntries.map(([cat, amt], i) => (
-                      <li key={cat} className={`${LEGEND_GRID} border-t border-[hsl(var(--border)/.7)] py-2.5`}>
-                        <span className="h-3 w-3 rounded-[4px]" style={{ backgroundColor: categoryColor(cat) }} aria-hidden="true" />
-                        <span className="min-w-0 break-words text-[14px] font-semibold leading-5">{cat}</span>
-                        <span className="text-right text-[14px] font-bold tabular-nums">{shares[i]}%</span>
-                        <span className="text-right text-[14px] tabular-nums">{peso(amt)}</span>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
-                  <div className={`${LEGEND_GRID} border-t-2 border-[hsl(var(--foreground))] pt-3.5 text-[14px] font-bold`}>
-                    <span />
-                    <span>Total</span>
-                    <span className="text-right">100%</span>
-                    <span className="text-right tabular-nums">{peso(categoryTotal)}</span>
+                  {serviceTotalPages > 1 && (
+                    <div className="mt-4 flex items-center justify-between border-t border-[#D6E0DD] pt-3">
+                      <p className="text-xs text-[#4F6470]">{serviceCurrentPage} / {serviceTotalPages}</p>
+                      <div className="flex items-center gap-2">
+                        <button disabled={serviceCurrentPage === 1} onClick={() => setServicePage(serviceCurrentPage - 1)} className={pagerBtn}>Previous</button>
+                        <button disabled={serviceCurrentPage === serviceTotalPages} onClick={() => setServicePage(serviceCurrentPage + 1)} className={pagerBtn}>Next</button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="mt-auto flex items-center justify-between border-t-2 pt-3.5 text-[14px] font-bold" style={{ borderColor: "#DCAE45" }}>
+                    <span className="flex items-center gap-2">
+                      Total
+                      <button
+                        type="button"
+                        onClick={() => setShowNote((o) => !o)}
+                        aria-expanded={showNote}
+                        aria-label="How this is calculated"
+                        className={`flex h-6 w-6 items-center justify-center rounded-full border border-[#D6E0DD] text-[12px] font-bold text-[#4F6470] transition hover:bg-[#EEF5F2] ${FOCUS_RING}`}
+                      >
+                        i
+                      </button>
+                    </span>
+                    <span className="tabular-nums">{peso(serviceTotal)}</span>
                   </div>
+                  {showNote && <p className="mt-3 text-[12px] leading-relaxed text-[#4F6470]">{SERVICES_NOTE}</p>}
                 </div>
-              </div>
-            )}
-          </section>
+              )}
+            </section>
+          </div>
 
+          {/* ── Most purchased ── */}
+          <div className="mt-4 grid gap-4">
+            <section className={PANEL} aria-labelledby="purchased-title">
+              <CardHeader title="Most purchased" subtitle="What to keep on the shelf, by units sold" />
+              {topError ? (
+                <CardError what="the most purchased products" />
+              ) : topLoading ? (
+                <CardLoading />
+              ) : topProducts.length === 0 ? (
+                <div className="py-14 text-center">
+                  <Package className="mx-auto text-[#4F6470]" />
+                  <p className="mt-3 text-sm font-bold">No product sales in this range</p>
+                  <p className="mx-auto mt-1 max-w-xs text-xs text-[#4F6470]">Sales recorded in Pet Essentials appear here.</p>
+                </div>
+              ) : (
+                <>
+                  <ol className="grid gap-3.5">
+                    {topProductsPage.map((p: any, i: number) => {
+                      const max = topProducts[0].units || 1;
+                      const rank = (productCurrentPage - 1) * TOP_PRODUCTS_PAGE_SIZE + i + 1;
+                      const color = categoryColor(p.category || UNCATEGORISED);
+                      return (
+                        <li key={p.key} className="flex items-start gap-3.5">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[#EEF5F2] text-[15px] font-bold text-[#061D3A]">
+                            {rank}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-3">
+                              <p className="line-clamp-2 break-words text-[14px] font-semibold" title={p.name}>{p.name}</p>
+                              <span className="shrink-0 text-sm font-bold tabular-nums">
+                                {p.units}
+                                <span className="ml-1 text-xs font-normal text-[#4F6470]">{p.units === 1 ? "unit" : "units"}</span>
+                              </span>
+                            </div>
+                            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EEF5F2]">
+                              <div className="h-full rounded-full" style={{ width: `${(p.units / max) * 100}%`, backgroundColor: color }} />
+                            </div>
+                            <p className="mt-1 flex flex-wrap items-center gap-2 break-words text-[12px] tabular-nums text-[#4F6470]">
+                              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ backgroundColor: color }} aria-hidden="true" />
+                              {p.category ? `${p.category} · ` : ""}{p.sales} sale{p.sales === 1 ? "" : "s"} · {peso(p.revenue)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {productTotalPages > 1 && (
+                    <div className="mt-4 flex items-center justify-between border-t border-[#D6E0DD] pt-3">
+                      <p className="text-xs text-[#4F6470]">{productCurrentPage} / {productTotalPages}</p>
+                      <div className="flex items-center gap-2">
+                        <button disabled={productCurrentPage === 1} onClick={() => setProductPage(productCurrentPage - 1)} className={pagerBtn}>Previous</button>
+                        <button disabled={productCurrentPage === productTotalPages} onClick={() => setProductPage(productCurrentPage + 1)} className={pagerBtn}>Next</button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </AdminLayout>
